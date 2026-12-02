@@ -27,6 +27,14 @@ public class AuthService {
     private final com.campus.bang.guard.RateLimiter rateLimiter;
     private final com.campus.bang.media.MediaService mediaService;
 
+    /**
+     * 同 IP 每小时允许注册的账号数。
+     * 写死 10 会让「一个班在同一间机房注册」直接失败，也让自动化测试互相踩。
+     * 生产按实际场景调小，测试/演示环境可以调大。
+     */
+    @org.springframework.beans.factory.annotation.Value("${campus.guard.register-per-hour:10}")
+    private int registerPerHour = 10;
+
     /** 不带 IP 的重载：给单元测试与内部调用用，跳过 IP 维度锁定 */
     public LoginVo login(LoginBody body) {
         return login(body, null);
@@ -75,7 +83,7 @@ public class AuthService {
         PasswordPolicy.check(body.getPassword(), body.getUserName());
         // 注册也要限流：不设准入不等于让人批量造号
         if (ip != null && !ip.isBlank()) {
-            rateLimiter.check("register:" + ip, 10, 3600);
+            rateLimiter.check("register:" + ip, registerPerHour, 3600);
         }
         Long exists = userMapper.selectCount(
                 Wrappers.<User>lambdaQuery().eq(User::getUserName, body.getUserName()));
