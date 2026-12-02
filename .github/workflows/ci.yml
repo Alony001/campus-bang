@@ -60,6 +60,9 @@ jobs:
           DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_bang_ci
           DB_USER: postgres
           DB_PASSWORD: postgres
+          # e2e 与媒体回归会连续注册十来个账号；默认 10 次/IP/小时是生产口径，
+          # CI 里不放大就变成「测限流」而不是「测功能」。
+          REGISTER_PER_HOUR: 100
         run: |
           # nohup + disown：只用 & 起的进程会在本步骤结束时被 runner 回收，
           # 下一步就连不上（这正是第一次跑挂的原因）。
@@ -88,7 +91,9 @@ jobs:
         working-directory: 02-源代码/campus-bang
         env:
           MEDIA_BASE_URL: http://127.0.0.1:8081
-        run: node src/test/js/media-access.test.js
+        run: |
+          set -o pipefail
+          node src/test/js/media-access.test.js 2>&1 | tee /tmp/media.log
 
       - name: 提交包体积与结构检查
         run: |
@@ -112,6 +117,7 @@ jobs:
         run: |
           mkdir -p .ci-logs
           cp /tmp/e2e.log .ci-logs/e2e.log 2>/dev/null || true
+          cp /tmp/media.log .ci-logs/media.log 2>/dev/null || true
           tail -n 500 /tmp/app.log > .ci-logs/app.log 2>/dev/null || true
           echo "sha=${GITHUB_SHA}" > .ci-logs/meta.txt
           echo "run=${GITHUB_RUN_ID}" >> .ci-logs/meta.txt
