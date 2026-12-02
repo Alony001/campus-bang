@@ -4,9 +4,11 @@
 **/*.jar
 
 # 运行期上传与临时目录
-upload/
+# 必须锚定路径：写成 upload/ 会把 Java 包 com/campus/bang/upload 一起忽略，
+# 仓库里就缺整个上传模块，CI 检出后 /api/upload/image 直接 404（踩过）。
+/upload/
+/02-源代码/campus-bang/upload/
 qa-*/
-02-源代码/campus-bang/upload/
 
 # 打包与备份
 05-提交包核验/dist/
