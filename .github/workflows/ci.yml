@@ -75,9 +75,10 @@ jobs:
         env:
           E2E_BASE_URL: http://127.0.0.1:8081
         run: |
+          set -o pipefail
           curl -fsS "$E2E_BASE_URL/api/health" > /dev/null || {
             echo "服务已不在，应用日志："; tail -n 200 /tmp/app.log; exit 1; }
-          node src/test/js/pg-e2e.test.js
+          node src/test/js/pg-e2e.test.js 2>&1 | tee /tmp/e2e.log
 
       - name: 媒体权限回归
         working-directory: 02-源代码/campus-bang
@@ -98,3 +99,20 @@ jobs:
           print('编译产物:', bad[:5])
           sys.exit(1 if bad else 0)
           PY
+
+      # 失败时把日志推到 ci-logs 分支：
+      # Actions 的日志接口需要登录才能读，把关键输出落到仓库里，
+      # 任何有读权限的人都能排查，不用让谁去网页里翻。
+      - name: 失败时回传日志
+        if: failure()
+        run: |
+          mkdir -p .ci-logs
+          cp /tmp/e2e.log .ci-logs/e2e.log 2>/dev/null || true
+          tail -n 500 /tmp/app.log > .ci-logs/app.log 2>/dev/null || true
+          echo "sha=${GITHUB_SHA}" > .ci-logs/meta.txt
+          echo "run=${GITHUB_RUN_ID}" >> .ci-logs/meta.txt
+          git config user.name "ci-bot"
+          git config user.email "ci@local"
+          git add -f .ci-logs
+          git commit -m "ci: 失败日志 ${GITHUB_RUN_ID}" || true
+          git push origin HEAD:ci-logs --force || true
