@@ -47,6 +47,16 @@ jobs:
         working-directory: 02-源代码/campus-bang
         run: node src/test/js/frontend-regression.test.js
 
+      - name: 干净检出构建（专治漏文件）
+        run: |
+          # 从仓库重新 clone 一份再构建：本地能编译不代表仓库完整。
+          # .gitignore 写错时，缺的文件本地都在、仓库里没有，只有这一步能发现。
+          rm -rf /tmp/fresh
+          git clone --depth 1 "file://$PWD" /tmp/fresh
+          cd /tmp/fresh/02-源代码/campus-bang
+          mvn -B -q -DskipTests package
+          echo "干净检出可构建：$(ls -lh target/campus-bang.jar | awk '{print $5}')"
+
       - name: 建库
         env:
           PGPASSWORD: postgres

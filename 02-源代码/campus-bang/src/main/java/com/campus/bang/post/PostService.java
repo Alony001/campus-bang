@@ -38,6 +38,14 @@ public class PostService {
     /** 配图最多三张；第一张同步成 coverImage，列表卡片只用一张图 */
     private static final int MAX_IMAGES = 3;
 
+    /**
+     * 同一用户 5 分钟内可发帖数。
+     * 写死 3 帖会让「搬宿舍一次性出十本书」直接卡住，也让压测无法测出真实写性能。
+     * 生产按社区规模调，压测环境放大。
+     */
+    @org.springframework.beans.factory.annotation.Value("${campus.guard.post-per-5min:3}")
+    private int postPer5Min = 3;
+
     /** 批量补作者昵称，避免列表页 N+1 */
     private void fillNick(List<Post> list) {
         if (list == null || list.isEmpty()) {
@@ -207,7 +215,7 @@ public class PostService {
 
     public Long create(PostBo bo) {
         // 5 分钟 3 帖。刷屏是校园板最常见的问题，先掐住发布频率
-        rateLimiter.check("post:" + StpUtil.getLoginIdAsLong(), 3, 300);
+        rateLimiter.check("post:" + StpUtil.getLoginIdAsLong(), postPer5Min, 300);
 
         // 敏感词硬拦：默认关（观察期只提示），打开后命中直接 3001
         sensitiveWordFilter.assertClean(bo.getTitle(), bo.getContent());

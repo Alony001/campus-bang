@@ -32,6 +32,8 @@ campus:
   guard:
     # 同 IP 每小时注册上限。机房集中注册、自动化测试都会撞这个值，按环境调整。
     register-per-hour: ${REGISTER_PER_HOUR:10}
+    # 同一用户 5 分钟内发帖上限。压测与批量发布场景需要放大。
+    post-per-5min: ${POST_PER_5MIN:3}
   # 发布前提示用的词表（D6 P2）。只提示不拒绝，所以放配置里方便改。
   # 词表是要长期维护的东西，不要硬编码在代码里。
   sensitive-words: ${SENSITIVE_WORDS:代写,代考,刷单,返利,网贷,校园贷,赌博,博彩,色情,裸聊}

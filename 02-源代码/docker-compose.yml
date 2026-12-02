@@ -32,6 +32,7 @@ services:
       TZ: Asia/Shanghai
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-info}
       REGISTER_PER_HOUR: ${REGISTER_PER_HOUR:-10}
+      POST_PER_5MIN: ${POST_PER_5MIN:-3}
     ports:
       - "8080:8080"
     volumes:

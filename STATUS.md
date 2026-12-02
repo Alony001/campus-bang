@@ -12,7 +12,7 @@
 | 项 | 落地 | 验证 |
 |---|---|---|
 | 图片访问控制 | `/upload/**` 改由 `MediaController` 按 `b_media.visibility` 判权；未发布图仅上传者可见 | 专项回归 12/12；e2e 99/99 |
-| CI | `.github/workflows/ci.yml`：单测 → 前端回归 → 建库 → 起服务 → e2e + 媒体回归 → 产物检查 | 未在 GitHub 实跑（本地等价命令已跑） |
+| CI | `.github/workflows/ci.yml`：单测 → 前端回归 → 建库 → 起服务 → e2e + 媒体回归 → 产物检查 | **GitHub Actions 已跑绿**（run 251cb0f，12 步全过）；本地等价脚本 `05-提交包核验/ci.ps1` 同样全绿 |
 | 容器化 | `02-源代码/Dockerfile`（多阶段、非 root、健康检查）、`docker-compose.yml` | **已实测**：构建成功，db/app 均 healthy，容器内 e2e 99/99、冒烟 19/19、媒体 12/12；修掉 COPY 路径与 UTC 时区两个 bug |
 | 迁移版本化 | `database/migrate.ps1` + `schema_version` 表，按序执行、失败即停 | 脚本逻辑已备，未在旧库实跑 |
 | 缓存 | `TtlCache` 用于媒体权限的成员判定（60s） | 单测/e2e 通过 |
