@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>关注与通讯录 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="location.href='mine.html'">‹</div>
+    <div class="title">关注与通讯录</div>
+    <div class="act" onclick="location.href='index.html'">广场</div>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+  <div id="body"><div class="loading">正在加载…</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('mine');
+
+const state = { tab: 'following', requests: 0 };
+
+if (requireLogin()) { init(); }
+
+function renderTabs() {
+  const items = [
+    ['following', '关注'],
+    ['followers', '粉丝'],
+    ['contacts', '通讯录' + (state.requests ? ' · ' + state.requests : '')]
+  ];
+  document.getElementById('tabs').innerHTML = items.map(([k, n]) =>
+    `<div class="tab ${state.tab === k ? 'on' : ''}" data-k="${k}">${n}</div>`).join('');
+  document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click', () => {
+    state.tab = t.dataset.k;
+    renderTabs();
+    load();
+  }));
+}
+
+async function init() {
+  try {
+    state.requests = (await api('/api/contacts/requests')).length;
+  } catch (e) { state.requests = 0; }
+  renderTabs();
+  load();
+}
+
+async function load() {
+  const box = document.getElementById('body');
+  try {
+    if (state.tab === 'contacts') { await loadContacts(box); return; }
+    const list = await api('/api/relations/' + state.tab);
+    box.innerHTML = list.length
+      ? list.map(row).join('')
+      : emptyBox(state.tab === 'following' ? '还没关注谁' : '还没有粉丝',
+          state.tab === 'following' ? '在别人的主页点「关注」，他发的事就会出现在关注流里' : '');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+async function loadContacts(box) {
+  const [requests, contacts] = await Promise.all([
+    api('/api/contacts/requests'), api('/api/contacts')
+  ]);
+  state.requests = requests.length;
+  const reqHtml = requests.length ? `
+    <div class="panel">
+      <h2>等你处理（${requests.length}）</h2>
+      ${requests.map(r => `
+        <div class="todo">
+          <span class="t">${esc(r.peerNick)}${r.remark ? ` <span class="hint">备注：${esc(r.remark)}</span>` : ''}</span>
+          <button class="btn sm" onclick="accept(${r.id})">通过</button>
+          <button class="btn sm ghost" onclick="reject(${r.id})">拒绝</button>
+        </div>`).join('')}
+    </div>` : '';
+
+  const listHtml = contacts.length
+    ? `<div class="panel">
+        <h2>通讯录（${contacts.length}）</h2>
+        ${contacts.map(c => `
+          <div class="todo">
+            <span class="t" onclick="location.href='user.html?id=${c.peerId}'">${esc(c.peerNick)}
+              ${c.remark ? `<span class="hint">（${esc(c.remark)}）</span>` : ''}</span>
+            <span class="w" onclick="editRemark(${c.id})">备注</span>
+            <span class="w link-danger" onclick="removeContact(${c.id})">删</span>
+          </div>`).join('')}
+      </div>`
+    : emptyBox('通讯录是空的', '在别人的主页点「加好友」，对方通过后就会出现在这里');
+
+  box.innerHTML = reqHtml + listHtml;
+  renderTabs();
+}
+
+function row(c) {
+  return `<div class="conv" onclick="location.href='user.html?id=${c.peerId}'">
+    <div class="avatar">${esc(initial(c.peerNick))}</div>
+    <div class="mid">
+      <div class="nm">${esc(c.peerNick)}</div>
+      <div class="last">${c.direction === 'in' ? '关注了你' : '你关注的人'}</div>
+    </div>
+    <div class="right"><div class="time">${c.createTime ? fmtTime(c.createTime) : ''}</div></div>
+  </div>`;
+}
+
+async function accept(id) {
+  try {
+    await api('/api/contacts/' + id + '/accept', { method: 'PUT' });
+    toast('已通过');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
+async function reject(id) {
+  try {
+    await api('/api/contacts/' + id + '/reject', { method: 'PUT' });
+    toast('已拒绝');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
+async function removeContact(id) {
+  if (!confirm('从通讯录里删掉？')) return;
+  try {
+    await api('/api/contacts/' + id, { method: 'DELETE' });
+    toast('已删除');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
+async function editRemark(id) {
+  const v = prompt('备注名（最多 30 字）');
+  if (v == null) return;
+  try {
+    await api('/api/contacts/' + id + '/remark', {
+      method: 'PUT', body: JSON.stringify({ remark: v.trim() })
+    });
+    toast('改好了');
+    load();
+  } catch (e) { toast(e.message); }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>我的数据 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="location.href='workbench.html'">‹</div>
+    <div class="title">我的数据</div>
+    <div class="act" id="refresh" onclick="load()">刷新</div>
+  </div>
+  <div id="body"><div class="loading">正在加载…</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script src="assets/chart.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('mine');
+if (requireLogin()) { load(); }
+
+async function load() {
+  const box = document.getElementById('body');
+  try {
+    const d = await api('/api/stats/author');
+    box.innerHTML = render(d);
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+function render(d) {
+  const cards = (d.cards || []).map(c => `
+    <div class="stat-card">
+      <div class="lb">${esc(c.label)}</div>
+      <div class="v">${c.value}</div>
+      <div class="h">${esc(c.hint || '')}</div>
+    </div>`).join('');
+
+  const top = (d.topPosts || []).map(p => ({
+    label: p.title.length > 10 ? p.title.slice(0, 10) + '…' : p.title,
+    value: p.score,
+    sub: '看 ' + p.viewCount + ' · 回 ' + p.commentCount
+  }));
+
+  return `
+  <div class="stat-cards">${cards}</div>
+
+  <div class="panel">
+    <h2>我的办结率</h2>
+    <div class="sub">我办事的效率如何。分母含已撤回、已过期和超过 7 天还没动静的事 —— 发完不管会拉低它。</div>
+    <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+      ${svgDonut({ value: Math.round(d.doneRate * 100), total: 100, label: '办结率' })}
+      <div style="flex:1;min-width:140px">
+        <div class="kv" style="border-top:0;border-bottom:0;padding:0;flex-direction:column;gap:6px">
+          <span>平均首条回应 <b>${d.avgResponseHours}</b> 小时</span>
+          <span>办结率 <b>${(d.doneRate * 100).toFixed(0)}%</b></span>
+        </div>
+        <div class="hint" style="margin-top:10px;line-height:1.7">
+          想让人更快回，标题写清楚是什么、多少钱、在哪。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>活跃日历</h2>
+    <div class="sub">近 90 天我发帖和评论的日子。我在这个系统里活跃吗</div>
+    ${(d.calendar && d.calendar.length) ? svgCalendar({ days: d.calendar, weeks: 13 })
+      : `<div class="chart-empty" style="height:110px">这 90 天还没有发帖或评论</div>`}
+  </div>
+
+  <div class="panel">
+    <h2>单帖表现</h2>
+    <div class="sub">哪条帖子最受关注。分数 = 浏览 + 评论 × 3</div>
+    ${svgBars({ items: top, empty: '还没有帖子' })}
+  </div>
+
+  <div class="hint" style="padding:0 14px 20px">
+    更新于 ${esc(d.updatedAt || '')} · 数据每 5 分钟重算一次
+  </div>`;
+}
+</script>
+</body>
+</html>

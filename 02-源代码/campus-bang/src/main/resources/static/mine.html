@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>我的 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="top">
+    <div class="brand">
+      <h1>我的</h1>
+      <div class="acts"><a onclick="location.href='settings.html'">设置</a><a onclick="logout()">退出</a></div>
+    </div>
+  </div>
+
+  <div class="profile" id="profile"></div>
+
+  <div id="entries"></div>
+
+  <div class="section"><h2>我发出的</h2></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="list" id="list"><div class="loading">正在加载…</div></div>
+</div>
+
+<button class="fab" onclick="location.href='publish.html'" aria-label="发一条">+</button>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+const TABS = [['', '全部'], ['1', '还在'], ['2', '已解决'], ['3', '已取消'], ['4', '过期了']];
+const PAGE_SIZE = 10;
+let state = { status: '', page: 1, size: PAGE_SIZE, total: 0, items: [], seq: 0 };
+
+document.getElementById('tab').innerHTML = renderTab('mine');
+document.getElementById('tabs').innerHTML = TABS.map(([v, n]) =>
+  `<div class="tab ${v === '' ? 'on' : ''}" data-v="${v}" onclick="pickTab(this)">${n}</div>`).join('');
+
+// 从工作台跳过来时带 ?status=2，直接选中对应分类
+(function () {
+  const s = new URLSearchParams(location.search).get('status');
+  if (s && TABS.some(t => t[0] === s)) {
+    state.status = s;
+    document.querySelectorAll('#tabs .tab').forEach(t =>
+      t.classList.toggle('on', t.dataset.v === s));
+  }
+})();
+
+// 功能入口。管理员多一项「管理后台」，普通用户看不到
+(function () {
+  const u = currentUser();
+  const items = [
+    ['我的事务', '发起的、待回应的、收藏的、信用', 'workbench.html'],
+    ['我的数据', '浏览量、办结率、活跃日历', 'stats.html'],
+    ['关注与通讯录', '关注、粉丝、好友申请', 'relations.html'],
+    ['组织', '班级、课程、社团，圈内帖', 'orgs.html'],
+    ['工具', '课表、DDL 提醒、空教室', 'tools.html'],
+    ['处置公示', '管理员处理过的举报', 'publicity.html']
+  ];
+  if (u && u.role === 1) {
+    items.push(['管理后台', '举报队列、看板、商业位', 'admin.html']);
+  }
+  document.getElementById('entries').innerHTML = `<div class="panel">${items.map(([t, s, h]) => `
+    <div class="todo" onclick="location.href='${h}'">
+      <span class="t">${esc(t)}<span class="hint" style="margin-left:8px">${esc(s)}</span></span>
+      <span class="w">›</span>
+    </div>`).join('')}</div>`;
+})();
+
+if (!requireLogin()) { /* 已跳登录 */ }
+
+/** 统计用 total，不能拿首屏条数当总数 */
+async function loadProfile() {
+  try {
+    const u = await api('/api/auth/me');
+    const [all, done] = await Promise.all([
+      api('/api/posts/mine?page=1&size=1'),
+      api('/api/posts/mine?page=1&size=1&status=2')
+    ]);
+    document.getElementById('profile').innerHTML = `
+      <div class="avatar">${u.avatar
+        ? `<img src="${esc(u.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`
+        : esc(initial(u.nickName))}</div>
+      <div>
+        <div class="nm">${esc(u.nickName)}</div>
+        <div class="sub">${esc(u.campusDept || '还没填院系')}${u.grade ? ' · ' + u.grade + ' 级' : ''}</div>
+        ${u.bio ? `<div class="sub">${esc(u.bio)}</div>` : ''}
+        <div class="stat">已办成 <b>${done.total}</b> 件 · 发出 <b>${all.total}</b> 条</div>
+      </div>`;
+  } catch (e) {
+    document.getElementById('profile').innerHTML =
+      `<div class="hint">资料没加载出来：${esc(e.message)}</div>`;
+  }
+}
+
+async function load(append) {
+  const seq = ++state.seq;
+  const q = new URLSearchParams({ page: state.page, size: state.size });
+  if (state.status) q.set('status', state.status);
+  const d = await api('/api/posts/mine?' + q.toString());
+  if (seq !== state.seq) return;
+  state.total = d.total;
+  state.items = append ? state.items.concat(d.list) : d.list;
+  render();
+}
+
+function pickTab(el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+  el.classList.add('on');
+  state.status = el.dataset.v;
+  state.page = 1;
+  state.items = [];
+  load(false).catch(e => {
+    document.getElementById('list').innerHTML = emptyBox('没加载出来', e.message);
+  });
+}
+
+function render() {
+  const box = document.getElementById('list');
+  if (!state.items.length) {
+    box.innerHTML = emptyBox(state.status ? '这一类还没有' : '还没发过', '发一条试试，同校的人能看到');
+    return;
+  }
+  const tail = state.items.length < state.total
+    ? `<div class="loading" id="more">正在加载…</div>`
+    : `<div class="loading">共 ${state.total} 条</div>`;
+  box.innerHTML = state.items.map(p => `
+    <div class="card">
+      <div class="head">
+        <span class="tag">${esc(boardLabel(p.boardCode))}</span>
+        <span class="badge ${STATUS_CLASS[p.status]}">${STATUS_TEXT[p.status]}</span>
+      </div>
+      <h3 onclick="location.href='post.html?id=${p.id}'" style="cursor:pointer">${esc(p.title)}</h3>
+      <p>${esc(p.content)}</p>
+      <div class="meta">
+        <span class="left">${p.viewCount || 0} 次看 · ${p.commentCount || 0} 条回复</span>
+        <span class="right">${fmtTime(p.createTime)}</span>
+      </div>
+      ${p.status === 1 ? `
+        <div class="row" style="margin-top:10px">
+          ${p.boardCode !== 'news' ? `<button class="btn" style="padding:7px 12px;font-size:13px"
+            onclick="event.stopPropagation();done(${p.id})">标记已解决</button>` : ''}
+          <button class="btn ghost" style="padding:7px 12px;font-size:13px"
+            onclick="event.stopPropagation();cancelPost(${p.id})">取消</button>
+        </div>` : ''}
+    </div>`).join('') + tail;
+}
+
+window.addEventListener('scroll', () => {
+  if (window._mineLoading || !state.items.length) return;
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 300;
+  if (!nearBottom || state.items.length >= state.total) return;
+  window._mineLoading = true;
+  state.page += 1;
+  load(true).catch(() => {}).finally(() => { window._mineLoading = false; });
+});
+
+async function done(id) {
+  if (!confirm('标记为已解决？标记后不能改回来。')) return;
+  try {
+    await api(`/api/posts/${id}/status?target=2`, { method: 'PUT' });
+    toast('已标记为已解决');
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
+async function cancelPost(id) {
+  if (!confirm('取消这件事？取消后不能改回来。')) return;
+  try {
+    await api(`/api/posts/${id}/status?target=3`, { method: 'PUT' });
+    toast('已取消');
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
+async function refresh() {
+  // 办结/取消后回到第一页重新拉，避免停在旧页码导致列表不完整
+  state.page = 1;
+  state.items = [];
+  await load(false);
+  await loadProfile();
+}
+
+// 两个请求互不依赖：列表失败也要把个人信息卡渲染出来，反之亦然
+load()
+  .catch(e => { document.getElementById('list').innerHTML = emptyBox('没加载出来', e.message); })
+  .finally(() => { loadProfile(); });
+</script>
+</body>
+</html>

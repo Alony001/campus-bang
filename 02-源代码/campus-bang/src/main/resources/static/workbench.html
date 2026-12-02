@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>我的事务 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="location.href='mine.html'">‹</div>
+    <div class="title">我的事务</div>
+    <div class="act" onclick="location.href='stats.html'">数据</div>
+  </div>
+
+  <div id="body"><div class="loading">正在加载…</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('mine');
+if (requireLogin()) { load(); }
+
+async function load() {
+  const box = document.getElementById('body');
+  try {
+    const [work, penalties] = await Promise.allSettled([
+      api('/api/stats/workbench'), api('/api/reports/penalties')
+    ]);
+    const summary = work.status === 'fulfilled' ? render(work.value) : emptyBox('事务列表暂不可用', work.reason.message);
+    const decisions = penalties.status === 'fulfilled' ? penaltyBox(penalties.value) :
+      emptyBox('暂时无法查看处置', '请检查网络后刷新页面。');
+    box.innerHTML = work.status === 'fulfilled' ? summary + decisions : decisions + summary;
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+/** 我受到的处置。有处置才显示 —— 没有违规记录的人不该看到这个区块 */
+function penaltyBox(list) {
+  if (!list || !list.length) return '';
+  return `<div class="panel">
+    <h2>我受到的处置</h2>
+    <div class="sub">觉得处理错了可以申诉一次，会换一名管理员复核。</div>
+    ${list.map(p => {
+      let action = '';
+      if (p.appealStatus === null || p.appealStatus === undefined) {
+        action = `<button class="btn sm ghost" onclick="appeal(${p.reportId})">申诉</button>`;
+      } else if (p.appealStatus === 0) {
+        action = '<span class="hint">等复核</span>';
+      } else if (p.appealStatus === 1) {
+        action = '<span class="hint">复核后维持原处置</span>';
+      } else {
+        action = '<span class="hint" style="color:var(--accent)">申诉成功，已撤销</span>';
+      }
+      return `<div class="todo">
+        <span class="t">${esc(p.actionLabel)}：${esc(p.targetTitle || '')}
+          <span class="hint">（${esc(p.reasonLabel)}）</span></span>
+        ${action}
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+async function appeal(reportId) {
+  const reason = prompt('写一下为什么觉得处理错了（10—500 字）');
+  if (reason == null) return;
+  if (reason.trim().length < 10) { toast('至少写 10 个字，只说「不服」没法复核'); return; }
+  try {
+    await api('/api/reports/' + reportId + '/appeal', {
+      method: 'POST', body: JSON.stringify({ reason: reason.trim() })
+    });
+    toast('申诉已提交，等复核');
+    load();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function render(d) {
+  const p = d.myPosts || {};
+  const credit = d.credit || {};
+  return `
+  <div class="panel">
+    <h2>我发起的</h2>
+    <div class="sub">我的事办完了吗</div>
+    <div class="stat-cards" style="padding:0;grid-template-columns:repeat(3,1fr)">
+      ${cell('进行中', p.live, 'mine.html?status=1')}
+      ${cell('已办结', p.done, 'mine.html?status=2')}
+      ${cell('已过期', p.expired, 'mine.html?status=4')}
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn sm ghost" onclick="location.href='mine.html'">看全部 ${p.total || 0} 条</button>
+      <button class="btn sm" onclick="location.href='publish.html'">发一条新的</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>待我回应</h2>
+    <div class="sub">有没有人找我</div>
+    ${row('未读私信', d.unreadMessages, 'inbox.html')}
+    ${row('我评论过的帖有新回复', d.newReplies, 'mine.html')}
+    ${row('我提交的举报待处理', d.pendingReports, null)}
+    ${(d.unreadMessages || d.newReplies || d.pendingReports) ? '' :
+      `<div class="hint" style="margin-top:8px">没有待回应的，安静。</div>`}
+  </div>
+
+  <div class="panel">
+    <h2>我收藏的</h2>
+    <div class="sub">我惦记的东西还在吗</div>
+    ${(d.favorites && d.favorites.length) ? d.favorites.map(favCard).join('') :
+      emptyBox('还没收藏过', '在帖子详情里点「收藏」，这里就能看到')}
+  </div>
+
+  <div class="panel">
+    <h2>我的信用</h2>
+    <div class="sub">我靠不靠谱</div>
+    <div class="kv" style="border-top:0">
+      <span>办结 <b>${credit.doneTotal || 0}</b> 件</span>
+      <span>平均首条回应 <b>${credit.avgResponseHours || 0}</b> 小时</span>
+      <span>因举报被处置 <b>${credit.reportedTimes || 0}</b> 次</span>
+    </div>
+    <div class="hint" style="margin-top:10px;line-height:1.7">${esc(credit.label || '')}</div>
+  </div>`;
+}
+
+function cell(label, value, href) {
+  return `<div class="stat-card" onclick="location.href='${href}'" style="cursor:pointer">
+    <div class="lb">${label}</div><div class="v">${value || 0}</div></div>`;
+}
+
+function row(label, value, href) {
+  const n = value || 0;
+  const act = href ? `onclick="location.href='${href}'" style="cursor:pointer"` : '';
+  return `<div class="todo" ${act}>
+    <span class="t">${esc(label)}</span>
+    <span style="font-weight:700;color:${n > 0 ? 'var(--red)' : 'var(--sub)'}">${n}</span>
+    ${href ? '<span class="w">›</span>' : ''}
+  </div>`;
+}
+
+function favCard(p) {
+  const badge = `<span class="badge ${STATUS_CLASS[p.status] || ''}">${STATUS_TEXT[p.status] || ''}</span>`;
+  return `<div class="todo" onclick="location.href='post.html?id=${p.id}'">
+    <span class="t">${esc(p.title)}</span>${badge}<span class="w">›</span>
+  </div>`;
+}
+</script>
+</body>
+</html>

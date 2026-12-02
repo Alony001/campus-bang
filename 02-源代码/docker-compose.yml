@@ -1,0 +1,42 @@
+# 单机部署编排：数据库 + 应用。生产请把口令换成密钥管理，不要用这里的默认值。
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: campus_bang
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/database.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d campus_bang"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/campus_bang
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      TERM_START: ${TERM_START:-2026-09-01}
+      TZ: Asia/Shanghai
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-info}
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/upload
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:

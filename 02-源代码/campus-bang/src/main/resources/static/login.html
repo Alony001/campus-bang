@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>登录 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  .tabs2{display:flex;gap:26px;margin-bottom:20px;border-bottom:1px solid var(--line)}
+  .tabs2 div{padding:0 0 11px;font-size:15px;color:var(--sub);cursor:pointer;
+    border-bottom:2px solid transparent;transition:.2s var(--ease);letter-spacing:.02em}
+  .tabs2 div:hover{color:var(--text)}
+  .tabs2 div.on{color:var(--text);font-weight:650;border-color:var(--accent)}
+  .err{color:var(--red);font-size:13px;min-height:20px;margin-top:4px}
+  .tip{font-size:12px;color:var(--sub);margin-top:16px;line-height:1.8}
+  .tip code{background:var(--gray-soft);padding:2px 7px;border-radius:6px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="login-hero">
+    <div class="mark">帮</div>
+    <h1>同校的事，<br>找同校的人。</h1>
+    <p>校园帮是一个事务板：发一条，被对的人看到，联系上，办成，收口。</p>
+  </div>
+
+  <div class="login-card">
+    <div class="tabs2">
+      <div id="tab-login" class="on" onclick="switchTab('login')">登录</div>
+      <div id="tab-reg" onclick="switchTab('reg')">注册</div>
+    </div>
+
+    <!-- 登录 -->
+    <div id="pane-login">
+      <div class="field"><label>账号</label>
+        <input class="input" id="l-user" placeholder="学号或邮箱前缀" autocomplete="username"></div>
+      <div class="field"><label>密码</label>
+        <input class="input" id="l-pwd" type="password" placeholder="密码" autocomplete="current-password"></div>
+      <div class="err" id="l-err"></div>
+      <button class="btn block" id="l-btn" onclick="doLogin()">登录</button>
+      <div class="tip">演示账号：<code>20220101</code> / <code>123456</code>　管理员：<code>admin</code></div>
+    </div>
+
+    <!-- 注册 -->
+    <div id="pane-reg" style="display:none">
+      <div class="field"><label>账号</label>
+        <input class="input" id="r-user" placeholder="4-30 位，学号或邮箱前缀"></div>
+      <div class="field"><label>昵称</label>
+        <input class="input" id="r-nick" placeholder="别人怎么称呼你"></div>
+      <div class="field"><label>密码</label>
+        <input class="input" id="r-pwd" type="password" placeholder="6-32 位"></div>
+      <div class="err" id="r-err"></div>
+      <button class="btn block" id="r-btn" onclick="doRegister()">注册</button>
+      <div class="tip">注册后就能发帖、评论和私信。院系和入学年份可以在「我的」里补。</div>
+    </div>
+  </div>
+
+  <div style="padding:18px 22px 40px">
+    <span class="hint" onclick="location.href='index.html'" style="cursor:pointer">先随便看看 ›</span>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+function safeNext(value) {
+  return typeof value === 'string' && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.html(?:[?#][^\s\\\u0000-\u001f\u007f]*)?$/.test(value)
+    ? value : 'index.html';
+}
+const next = safeNext(new URLSearchParams(location.search).get('next'));
+
+function switchTab(t) {
+  document.getElementById('tab-login').classList.toggle('on', t === 'login');
+  document.getElementById('tab-reg').classList.toggle('on', t === 'reg');
+  document.getElementById('pane-login').style.display = t === 'login' ? '' : 'none';
+  document.getElementById('pane-reg').style.display = t === 'reg' ? '' : 'none';
+}
+
+async function doLogin() {
+  const btn = document.getElementById('l-btn');
+  const err = document.getElementById('l-err');
+  err.textContent = '';
+  const userName = document.getElementById('l-user').value.trim();
+  const password = document.getElementById('l-pwd').value;
+  if (!userName || !password) { err.textContent = '账号和密码都要填'; return; }
+
+  btn.disabled = true;
+  try {
+    const d = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ userName, password })
+    });
+    setSession(d.token, { userId: d.userId, userName: d.userName, nickName: d.nickName, role: d.role });
+    location.href = next;
+  } catch (e) {
+    err.textContent = e.message;
+    btn.disabled = false;
+  }
+}
+
+async function doRegister() {
+  const btn = document.getElementById('r-btn');
+  const err = document.getElementById('r-err');
+  err.textContent = '';
+  const body = {
+    userName: document.getElementById('r-user').value.trim(),
+    nickName: document.getElementById('r-nick').value.trim(),
+    password: document.getElementById('r-pwd').value
+  };
+  if (!body.userName || !body.nickName || !body.password) { err.textContent = '账号、昵称、密码都要填'; return; }
+
+  btn.disabled = true;
+  try {
+    await api('/api/auth/register', { method: 'POST', body: JSON.stringify(body) });
+    // 注册成功后直接登录，少一步
+    const d = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ userName: body.userName, password: body.password })
+    });
+    setSession(d.token, { userId: d.userId, userName: d.userName, nickName: d.nickName, role: d.role });
+    location.href = next;
+  } catch (e) {
+    err.textContent = e.message;
+    btn.disabled = false;
+  }
+}
+
+if (token()) location.href = next;
+document.getElementById('l-pwd').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>找一找 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  .searchbar{display:flex;gap:10px;align-items:center;padding:12px 18px;
+    position:sticky;top:0;z-index:30;background:var(--glass);
+    backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+    border-bottom:1px solid var(--line)}
+  .searchbar .back{font-size:20px;cursor:pointer;width:26px;text-align:center}
+  .searchbar .search{flex:1}
+  .searchbar input{border:0;outline:0;background:transparent;font:inherit;flex:1;min-width:0}
+  .searchbar .cancel{font-size:13px;color:var(--accent);cursor:pointer}
+</style>
+</head>
+<body>
+<div class="app has-tab">
+  <div class="searchbar">
+    <div class="back" onclick="history.length > 1 ? history.back() : location.href='index.html'">←</div>
+    <div class="search">
+      <span style="color:var(--muted)">⌕</span>
+      <input id="kw" placeholder="找教材、找队友、找丢失的东西" autocomplete="off">
+    </div>
+    <button type="button" class="section-action cancel" onclick="clearKw()">清空</button>
+  </div>
+
+  <div class="filters open" style="padding:10px 14px 0">
+    <label><input type="checkbox" id="f-live" onchange="reload()"> 只看还在的</label>
+    <label><input type="checkbox" id="f-today" onchange="reload()"> 只看今天</label>
+  </div>
+
+  <div class="filters open" id="boardChips" style="padding:8px 14px 0"></div>
+  <div class="filters open" id="catChips" style="padding:8px 14px 0"></div>
+  <div class="filters open" id="sug" style="padding:8px 14px 0"></div>
+  <div class="filters open" style="padding:8px 14px 0">
+    <span class="chip on" data-sort="new" onclick="pickSort(this)">最新</span>
+    <span class="chip" data-sort="deadline" onclick="pickSort(this)">快到期</span>
+  </div>
+
+  <div class="list" id="list"><div class="loading">输入关键词开始找</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('index');
+
+const params = new URLSearchParams(location.search);
+const kwInput = document.getElementById('kw');
+if (params.get('kw')) kwInput.value = params.get('kw');
+
+let timer = null;
+kwInput.addEventListener('input', () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    reload();
+    parseQuery(kwInput.value.trim());
+  }, 350);
+});
+if (!params.has('sort') && matchMedia('(pointer: fine)').matches) kwInput.focus();
+
+const PAGE_SIZE = 20;
+let state = { kw: '', board: '', category: '', sort: 'new', maxPrice: null, page: 1, size: PAGE_SIZE, total: 0, items: [], seq: 0 };
+
+/**
+ * P3 查询解析：「南区 30 以内」拆成关键词 + 价格上限。
+ * 解析出来只是**建议**，用户点了才生效 —— 自动套用会把「出教材 20 元」也当成价格筛选。
+ */
+let suggestion = null;
+
+async function parseQuery(text) {
+  const box = document.getElementById('sug');
+  if (!text || text.length < 2) { suggestion = null; box.innerHTML = ''; return; }
+  try {
+    const parsed = await api('/api/parse/query?q=' + encodeURIComponent(text));
+    if (kwInput.value.trim() !== text) return;
+    suggestion = parsed;
+    renderSug();
+  } catch (e) {
+    if (kwInput.value.trim() !== text) return;
+    suggestion = null;
+    renderSug();
+  }
+}
+
+function renderSug() {
+  const box = document.getElementById('sug');
+  if (state.maxPrice) {
+    box.innerHTML = `<span class="chip on" onclick="clearPrice()">价格 ≤ ${state.maxPrice} 元 ✕</span>`;
+    return;
+  }
+  if (!suggestion || (!suggestion.maxPrice && !suggestion.location)) { box.innerHTML = ''; return; }
+  const parts = [];
+  if (suggestion.maxPrice) parts.push(`价格 ≤ ${suggestion.maxPrice} 元`);
+  if (suggestion.location) parts.push(suggestion.location);
+  box.innerHTML = `<span class="chip" onclick="applySug()">识别到：${esc(parts.join(' · '))}，用这个条件</span>`;
+}
+
+function applySug() {
+  if (suggestion && suggestion.maxPrice) {
+    state.maxPrice = suggestion.maxPrice;
+    renderSug();
+    reload();
+  }
+}
+
+function clearPrice() {
+  state.maxPrice = null;
+  renderSug();
+  reload();
+}
+
+const BOARDS = [['', '全部'], ['lost', '失物'], ['trade', '二手'], ['team', '组队'], ['course', '问答'], ['news', '通知']];
+document.getElementById('boardChips').innerHTML = BOARDS.map(([v, n]) =>
+  `<span class="chip ${v === '' ? 'on' : ''}" data-board="${v}" onclick="pickBoard(this)">${n}</span>`).join('');
+
+function clearKw() {
+  clearTimeout(timer);
+  kwInput.value = '';
+  suggestion = null;
+  state.maxPrice = null;
+  renderSug();
+  reload();
+}
+
+function hasFilter() {
+  return !!(state.kw || state.board || state.category || state.maxPrice || state.sort === 'deadline' ||
+    document.getElementById('f-live').checked || document.getElementById('f-today').checked);
+}
+
+/** 分类是发帖时自由填的标签，只能从库里已有数据生成 */
+async function loadCategories() {
+  const box = document.getElementById('catChips');
+  try {
+    const list = await api('/api/posts/categories' + (state.board ? '?board=' + encodeURIComponent(state.board) : ''));
+    if (!list || !list.length) { box.innerHTML = ''; return; }
+    box.innerHTML = [['', '全部分类']].concat(list.map(c => [c, c])).map(([v, n]) =>
+      `<span class="chip ${v === state.category ? 'on' : ''}" data-cat="${esc(v)}" onclick="pickCat(this)">${esc(n)}</span>`).join('');
+  } catch (e) {
+    box.innerHTML = '';
+  }
+}
+
+function pickBoard(el) {
+  state.board = el.dataset.board;
+  state.category = '';
+  document.querySelectorAll('#boardChips .chip').forEach(c =>
+    c.classList.toggle('on', c.dataset.board === state.board));
+  loadCategories();
+  reload();
+}
+
+function pickCat(el) {
+  state.category = el.dataset.cat;
+  document.querySelectorAll('#catChips .chip').forEach(c =>
+    c.classList.toggle('on', c.dataset.cat === state.category));
+  reload();
+}
+
+function pickSort(el) {
+  state.sort = el.dataset.sort;
+  document.querySelectorAll('[data-sort]').forEach(c =>
+    c.classList.toggle('on', c.dataset.sort === state.sort));
+  reload();
+}
+
+/** 条件全部交给服务端：只筛当前页会漏掉后面的数据 */
+function buildQuery() {
+  const q = new URLSearchParams({ page: state.page, size: state.size });
+  if (state.kw) q.set('keyword', state.kw);
+  if (state.board) q.set('board', state.board);
+  if (state.category) q.set('category', state.category);
+  if (state.maxPrice) q.set('maxPrice', state.maxPrice);
+  if (state.sort === 'deadline') q.set('sort', 'deadline');
+  if (document.getElementById('f-live').checked) q.set('status', '1');
+  if (document.getElementById('f-today').checked) q.set('today', 'true');
+  return q.toString();
+}
+
+async function reload() {
+  const box = document.getElementById('list');
+  state.kw = kwInput.value.trim();
+  state.page = 1;
+  state.items = [];
+  state.seq++;
+  if (!hasFilter()) {
+    box.innerHTML = `<div class="loading">输入关键词，或选一个板块</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="loading">正在找…</div>`;
+  await load(false);
+}
+
+async function load(append) {
+  const seq = ++state.seq;
+  try {
+    const d = await api('/api/posts?' + buildQuery());
+    if (seq !== state.seq) return;
+    state.total = d.total;
+    state.items = append ? state.items.concat(d.list) : d.list;
+    render();
+  } catch (e) {
+    if (seq !== state.seq) return;
+    document.getElementById('list').innerHTML = emptyBox('没找成', e.message);
+  }
+}
+
+function render() {
+  const box = document.getElementById('list');
+  if (!state.items.length) {
+    box.innerHTML = emptyBox('没找到', '换个词试试，或者发一条让别人找到你');
+    return;
+  }
+  const tail = state.items.length < state.total
+    ? `<div class="loading" id="more">正在加载…</div>`
+    : `<div class="loading">共 ${state.total} 条，没有更多了</div>`;
+  // 搜索结果顶部最多 1 条商业位，与自然结果视觉区隔
+  const head = searchAd ? adBanner(searchAd) : '';
+  box.innerHTML = head + state.items.map(postCard).join('') + tail;
+}
+
+/** 搜索页商业位：只有开启了素材才出现，且只在第一页顶部 */
+let searchAd = null;
+loadAd('search').then(ad => {
+  if (!ad) return;
+  searchAd = ad;
+  adImpression(ad);
+  if (state.items.length) render();
+}).catch(() => {});
+
+window.addEventListener('scroll', () => {
+  if (window._searching || !hasFilter()) return;
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 300;
+  if (!nearBottom || state.items.length >= state.total) return;
+  window._searching = true;
+  state.page += 1;
+  load(true).finally(() => { window._searching = false; });
+});
+
+loadCategories();
+if (params.get('sort') === 'deadline') {
+  document.getElementById('f-live').checked = true;
+  pickSort(document.querySelector('[data-sort="deadline"]'));
+} else if (kwInput.value.trim()) reload();
+</script>
+</body>
+</html>

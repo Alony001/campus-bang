@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>组织 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="location.href='mine.html'">‹</div>
+    <div class="title">组织</div>
+    <div class="act" onclick="toggleCreate()">新建</div>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="tabs" id="types" style="padding-top:0"></div>
+
+  <div class="panel" id="createPanel" style="display:none">
+    <h2>新建组织</h2>
+    <div class="sub">班级、课程、社团都行。你自动成为负责人。</div>
+    <div class="row">
+      <input class="input" id="orgName" placeholder="名字，如 羽毛球社" maxlength="50" style="flex:2;min-width:150px">
+      <select id="orgType" style="flex:1">
+        <option value="club">社团</option>
+        <option value="class">班级</option>
+        <option value="course">课程</option>
+      </select>
+    </div>
+    <div class="row">
+      <input class="input" id="orgIntro" placeholder="一句话介绍（可不填）" maxlength="200" style="flex:1">
+    </div>
+    <div class="row">
+      <select id="orgJoin" style="flex:1">
+        <option value="0">自由加入</option>
+        <option value="1">需要审核</option>
+      </select>
+      <button class="btn" onclick="createOrg()">建好</button>
+    </div>
+    <div class="hint" id="createHint" style="margin-top:8px"></div>
+  </div>
+
+  <div id="list"><div class="loading">正在加载…</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('mine');
+const state = { tab: 'all', type: '' };
+const TYPES = [['', '全部'], ['class', '班级'], ['course', '课程'], ['club', '社团']];
+if (requireLogin()) { init(); }
+
+function renderTabs() {
+  document.getElementById('tabs').innerHTML = [['all', '全部组织'], ['mine', '我加入的']].map(([k, n]) =>
+    `<div class="tab ${state.tab === k ? 'on' : ''}" data-k="${k}">${n}</div>`).join('');
+  document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click', () => {
+    state.tab = t.dataset.k;
+    renderTabs();
+    load();
+  }));
+
+  document.getElementById('types').innerHTML = TYPES.map(([v, n]) =>
+    `<div class="chip ${state.type === v ? 'on' : ''}" data-v="${v}">${n}</div>`).join('');
+  document.querySelectorAll('#types .chip').forEach(c => c.addEventListener('click', () => {
+    state.type = c.dataset.v;
+    renderTabs();
+    load();
+  }));
+}
+
+function init() {
+  renderTabs();
+  load();
+}
+
+async function load() {
+  const box = document.getElementById('list');
+  try {
+    const list = state.tab === 'mine'
+      ? await api('/api/orgs/mine')
+      : await api('/api/orgs' + (state.type ? '?type=' + state.type : ''));
+    if (!list.length) {
+      box.innerHTML = emptyBox(state.tab === 'mine' ? '还没加入任何组织' : '还没有组织',
+        state.tab === 'mine' ? '在下面找一个加入，或者右上角新建一个' : '点右上角「新建」，建第一个');
+      return;
+    }
+    box.innerHTML = list.map(o => `
+      <div class="panel" style="margin:12px 14px" onclick="location.href='org.html?id=${o.id}'">
+        <div class="row" style="align-items:center;gap:8px">
+          <b style="font-size:15px">${esc(o.name)}</b>
+          <span class="tag">${esc(o.orgTypeLabel)}</span>
+          ${o.joinType === 1 ? '<span class="tag">需审核</span>' : ''}
+          ${o.myStatus === 1 ? '<span class="badge b-live">已加入</span>' : ''}
+          ${o.myStatus === 0 ? '<span class="badge b-exp">等审核</span>' : ''}
+          <span style="flex:1"></span>
+          <span class="hint">${o.memberCount} 人</span>
+        </div>
+        ${o.intro ? `<div class="hint" style="margin-top:6px;line-height:1.6">${esc(o.intro)}</div>` : ''}
+        <div class="hint" style="margin-top:6px">负责人：${esc(o.ownerNick)}
+          ${o.pendingCount ? ` · <span style="color:var(--amber)">${o.pendingCount} 条申请待处理</span>` : ''}</div>
+      </div>`).join('');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+function toggleCreate() {
+  const p = document.getElementById('createPanel');
+  p.style.display = p.style.display === 'none' ? '' : 'none';
+}
+
+async function createOrg() {
+  const name = document.getElementById('orgName').value.trim();
+  if (!name) { toast('起个名字'); return; }
+  try {
+    const id = await api('/api/orgs', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: name,
+        orgType: document.getElementById('orgType').value,
+        intro: document.getElementById('orgIntro').value.trim() || null,
+        joinType: Number(document.getElementById('orgJoin').value)
+      })
+    });
+    toast('建好了');
+    location.href = 'org.html?id=' + id;
+  } catch (e) {
+    document.getElementById('createHint').innerHTML =
+      `<span style="color:var(--red)">${esc(e.message)}</span>`;
+  }
+}
+</script>
+</body>
+</html>

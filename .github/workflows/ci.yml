@@ -1,0 +1,88 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: campus_bang_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 单元测试与打包
+        working-directory: 02-源代码/campus-bang
+        run: mvn -B package
+
+      - name: 前端静态回归
+        working-directory: 02-源代码/campus-bang
+        run: node src/test/js/frontend-regression.test.js
+
+      - name: 建库
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d campus_bang_ci -v ON_ERROR_STOP=1 \
+            -f 02-源代码/database/database.sql
+
+      - name: 启动服务
+        working-directory: 02-源代码/campus-bang
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/campus_bang_ci
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: |
+          java -jar target/campus-bang.jar --server.port=8081 \
+            --app.upload.dir=./ci-upload > /tmp/app.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8081/api/health > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          tail -n 200 /tmp/app.log; exit 1
+
+      - name: 整链路回归
+        working-directory: 02-源代码/campus-bang
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8081
+        run: node src/test/js/pg-e2e.test.js
+
+      - name: 媒体权限回归
+        working-directory: 02-源代码/campus-bang
+        env:
+          MEDIA_BASE_URL: http://127.0.0.1:8081
+        run: node src/test/js/media-access.test.js
+
+      - name: 提交包体积与结构检查
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          bad = []
+          for root, dirs, files in os.walk('.'):
+              dirs[:] = [d for d in dirs if d not in {'target','node_modules','.git'}]
+              for f in files:
+                  if f.endswith(('.jar','.class')):
+                      bad.append(os.path.join(root, f))
+          print('编译产物:', bad[:5])
+          sys.exit(1 if bad else 0)
+          PY

@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>工具 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="location.href='index.html'">‹</div>
+    <div class="title">工具</div>
+    <div class="act" id="weekAct"></div>
+  </div>
+
+  <div class="calbar" id="calbar"></div>
+  <div class="tabs" id="tabs"></div>
+
+  <!-- 课表 -->
+  <div id="pane-tt">
+    <div class="tt-wrap"><div class="tt" id="ttGrid"></div></div>
+    <div class="panel">
+      <h2>添加一门课</h2>
+      <div class="row">
+        <input class="input" id="ttName" placeholder="课程名，如 数据结构" maxlength="64" style="flex:2;min-width:150px">
+        <input class="input" id="ttTeacher" placeholder="老师（可不填）" maxlength="32" style="flex:1;min-width:110px">
+      </div>
+      <div class="row">
+        <input class="input" id="ttPlace" placeholder="地点（可不填）" maxlength="64" style="flex:1;min-width:130px">
+        <select id="ttWeekday" style="flex:0 0 96px"></select>
+      </div>
+      <div class="row">
+        <select id="ttStart" style="flex:1"></select>
+        <select id="ttEnd" style="flex:1"></select>
+        <select id="ttWeek" style="flex:1"></select>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="addCourse()">加进课表</button>
+        <button class="btn ghost" onclick="toggleImport()">CSV 导入</button>
+      </div>
+      <div class="hint" id="syncHint" style="margin-top:10px;line-height:1.7"></div>
+    </div>
+
+    <div class="panel" id="importPanel" style="display:none">
+      <h2>CSV 导入</h2>
+      <div class="sub">
+        从教务系统导出 Excel，另存为 CSV，或直接把表格内容复制进来。<br>
+        列顺序：课程名,星期,开始节,结束节,周次,老师,地点。周次可写 <b>1-16</b>、<b>1-16单</b>、<b>1-16双</b>。
+      </div>
+      <textarea id="csvBox" class="small" placeholder="课程名,星期,开始节,结束节,周次,老师,地点&#10;数据结构,1,1,2,1-16,王建国,教三201"></textarea>
+      <div class="row">
+        <button class="btn" onclick="doImport('replace')">导入并替换</button>
+        <button class="btn ghost" onclick="doImport('append')">追加</button>
+        <button class="btn ghost" onclick="fillTemplate()">填模板</button>
+      </div>
+      <div class="hint" id="importResult" style="margin-top:10px;line-height:1.7"></div>
+    </div>
+  </div>
+
+  <!-- DDL -->
+  <div id="pane-ddl" style="display:none">
+    <div class="panel">
+      <h2>加一条截止提醒</h2>
+      <div class="row">
+        <input class="input" id="ddlTitle" placeholder="要交什么，如 实验四 图的遍历" maxlength="100" style="flex:2;min-width:170px">
+        <input class="input" id="ddlCourse" placeholder="课程（可不填）" maxlength="64" style="flex:1;min-width:110px">
+      </div>
+      <div class="row">
+        <input class="input" id="ddlDue" type="datetime-local" style="flex:1">
+        <button class="btn" onclick="addDeadline()">加上</button>
+      </div>
+      <div class="hint" style="margin-top:8px">倒计时由服务端算，换设备看也一致。</div>
+    </div>
+    <div class="panel">
+      <h2>我的截止时间</h2>
+      <div id="ddlList"><div class="loading">正在加载…</div></div>
+    </div>
+  </div>
+
+  <!-- 空教室 -->
+  <div id="pane-room" style="display:none">
+    <div class="panel">
+      <h2>今天哪些教室空着</h2>
+      <div class="sub">
+        这些是同学们自己报的，不是教务系统给的。一人一格一天一票，按最近 7 天的多数票定状态。
+        没有上报的教室不会出现在这里 —— 那是「不知道」，不是「空着」。
+      </div>
+      <div class="tabs" id="roomDays" style="padding:0"></div>
+    </div>
+    <div class="panel">
+      <div id="roomList"><div class="loading">正在加载…</div></div>
+    </div>
+    <div class="panel">
+      <h2>报一间</h2>
+      <div class="row">
+        <input class="input" id="rmBuilding" placeholder="楼名，如 教二" maxlength="32" style="flex:1;min-width:100px" list="bList">
+        <datalist id="bList"></datalist>
+        <input class="input" id="rmRoom" placeholder="教室号，如 108" maxlength="16" style="flex:1;min-width:100px">
+      </div>
+      <div class="row">
+        <select id="rmWeekday" style="flex:1"></select>
+        <select id="rmStart" style="flex:1"></select>
+        <select id="rmEnd" style="flex:1"></select>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="vote(0)">我看到的：空着</button>
+        <button class="btn ghost" onclick="vote(1)">我看到的：有人</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+const S = {
+  tab: 'tt',
+  cal: null,
+  week: null,
+  entries: [],
+  deadlines: [],
+  rooms: [],
+  roomWeekday: null
+};
+
+const WD = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+if (!requireLogin()) { /* 跳登录 */ } else { boot(); }
+
+document.getElementById('tab').innerHTML = renderTab('tools');
+
+function fillSelect(el, from, to, fmt, sel) {
+  el.innerHTML = '';
+  for (let i = from; i <= to; i++) {
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = fmt ? fmt(i) : i;
+    if (i === sel) o.selected = true;
+    el.appendChild(o);
+  }
+}
+fillSelect(document.getElementById('ttWeekday'), 1, 7, i => WD[i], 1);
+fillSelect(document.getElementById('ttStart'), 1, 12, i => '第 ' + i + ' 节', 1);
+fillSelect(document.getElementById('ttEnd'), 1, 12, i => '到第 ' + i + ' 节', 2);
+fillSelect(document.getElementById('ttWeek'), 1, 30, i => '第 ' + i + ' 周', 16);
+fillSelect(document.getElementById('rmWeekday'), 1, 7, i => WD[i], new Date().getDay() || 7);
+fillSelect(document.getElementById('rmStart'), 1, 12, i => i + ' 节', 1);
+fillSelect(document.getElementById('rmEnd'), 1, 12, i => '到 ' + i + ' 节', 2);
+
+function renderTabs() {
+  const items = [['tt', '课表'], ['ddl', 'DDL 提醒'], ['room', '空教室']];
+  document.getElementById('tabs').innerHTML = items.map(([k, n]) =>
+    `<div class="tab ${S.tab === k ? 'on' : ''}" data-k="${k}">${n}</div>`).join('');
+  document.querySelectorAll('#tabs .tab').forEach(t => {
+    t.addEventListener('click', () => {
+      S.tab = t.dataset.k;
+      renderTabs();
+      ['tt', 'ddl', 'room'].forEach(k => {
+        document.getElementById('pane-' + k).style.display = k === S.tab ? '' : 'none';
+      });
+      if (S.tab === 'ddl') loadDeadlines();
+      if (S.tab === 'room') loadRooms();
+    });
+  });
+}
+
+async function boot() {
+  renderTabs();
+  try {
+    S.cal = await api('/api/tools/calendar');
+    renderCal();
+  } catch (e) {
+    toast(e.message);
+  }
+  loadWeek();
+  loadSyncHint();
+}
+
+function renderCal() {
+  const c = S.cal;
+  if (!c) return;
+  const inTerm = c.inTerm ? `第 ${c.currentWeek} 周` : (c.currentWeek === 0 ? '还没开学' : '学期已结束');
+  const parity = c.parity === 'odd' ? '单周' : '双周';
+  document.getElementById('calbar').innerHTML = `
+    <span>${esc(inTerm)} · ${esc(WD[c.weekday] || '')} · ${c.inTerm ? esc(parity) : '—'}</span>
+    <span class="sp"></span>
+    <span style="font-weight:400;font-size:12px">共 ${c.totalWeeks} 周</span>`;
+}
+
+async function loadWeek() {
+  const q = S.week ? '?week=' + S.week : '';
+  try {
+    const d = await api('/api/tools/timetable/week' + q);
+    S.week = d.week;
+    S.entries = d.list || [];
+    renderTT();
+    document.getElementById('weekAct').innerHTML =
+      `<span style="font-size:13px" onclick="shiftWeek(-1)">‹</span>
+       <span style="font-size:12px;margin:0 6px">第 ${d.week} 周</span>
+       <span style="font-size:13px" onclick="shiftWeek(1)">›</span>`;
+  } catch (e) {
+    document.getElementById('ttGrid').innerHTML = emptyBox('课表没加载出来', e.message);
+  }
+}
+
+function shiftWeek(delta) {
+  const max = S.cal ? S.cal.totalWeeks : 20;
+  const next = Math.min(Math.max((S.week || 1) + delta, 1), max);
+  if (next === S.week) return;
+  S.week = next;
+  loadWeek();
+}
+
+function renderTT() {
+  const grid = document.getElementById('ttGrid');
+  if (!S.entries.length) {
+    grid.innerHTML = `<div class="chart-empty" style="grid-column:1/-1;height:120px">
+      这周还没有课。下面加一门，或者用 CSV 导入整张课表。</div>`;
+    return;
+  }
+  const today = new Date().getDay() || 7;
+  let html = '<div class="hd"></div>';
+  for (let d = 1; d <= 7; d++) {
+    html += `<div class="hd ${d === today ? 'today' : ''}" style="grid-column:${d + 1};grid-row:1">${WD[d]}</div>`;
+  }
+  for (let s = 1; s <= 12; s++) {
+    html += `<div class="sec" style="grid-column:1;grid-row:${s + 1}">${s}</div>`;
+  }
+  // 先铺空格子，再把课盖上去；都用显式网格定位，不依赖自动排布
+  const occupied = {};
+  S.entries.forEach(e => {
+    for (let s = e.startSection; s <= e.endSection; s++) occupied[e.weekday + '-' + s] = true;
+  });
+  for (let s = 1; s <= 12; s++) {
+    for (let d = 1; d <= 7; d++) {
+      if (!occupied[d + '-' + s]) {
+        html += `<div class="slot" style="grid-column:${d + 1};grid-row:${s + 1}"></div>`;
+      }
+    }
+  }
+  S.entries.forEach(e => {
+    const span = e.endSection - e.startSection + 1;
+    html += `<div class="cls c${e.color || 0}" style="grid-column:${e.weekday + 1};
+      grid-row:${e.startSection + 1} / ${e.endSection + 2}"
+      onclick="editCourse(${e.id})" title="${esc(e.courseName)}">
+      <b>${esc(e.courseName)}</b>
+      <span>${esc(e.location || '')}</span>
+      <span>${esc(e.teacher || '')}</span>
+    </div>`;
+  });
+  grid.innerHTML = html;
+}
+
+async function editCourse(id) {
+  const e = S.entries.find(x => x.id === id);
+  if (!e) return;
+  if (!confirm(`删除「${e.courseName}」？`)) return;
+  try {
+    await api('/api/tools/timetable/' + id, { method: 'DELETE' });
+    toast('已删除');
+    loadWeek();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function addCourse() {
+  const name = document.getElementById('ttName').value.trim();
+  if (!name) { toast('先写课程名'); return; }
+  const body = {
+    courseName: name,
+    teacher: document.getElementById('ttTeacher').value.trim() || null,
+    location: document.getElementById('ttPlace').value.trim() || null,
+    weekday: Number(document.getElementById('ttWeekday').value),
+    startSection: Number(document.getElementById('ttStart').value),
+    endSection: Number(document.getElementById('ttEnd').value),
+    weekStart: 1,
+    weekEnd: Number(document.getElementById('ttWeek').value),
+    weekType: 0,
+    color: Math.floor(Math.random() * 8)
+  };
+  try {
+    await api('/api/tools/timetable', { method: 'POST', body: JSON.stringify(body) });
+    document.getElementById('ttName').value = '';
+    document.getElementById('ttTeacher').value = '';
+    document.getElementById('ttPlace').value = '';
+    toast('加好了');
+    loadWeek();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function toggleImport() {
+  const p = document.getElementById('importPanel');
+  p.style.display = p.style.display === 'none' ? '' : 'none';
+}
+
+function fillTemplate() {
+  document.getElementById('csvBox').value =
+    '课程名,星期,开始节,结束节,周次,老师,地点\n' +
+    '数据结构,1,1,2,1-16,王建国,教三201\n' +
+    '计算机网络,周二,3,4,1-16,张丽,教三305\n' +
+    '操作系统,3,5,6,1-8单,李强,教二108\n';
+}
+
+async function doImport(mode) {
+  const csv = document.getElementById('csvBox').value;
+  if (!csv.trim()) { toast('先把 CSV 粘进来'); return; }
+  const box = document.getElementById('importResult');
+  box.textContent = '正在导入…';
+  try {
+    const r = await api('/api/tools/timetable/import', {
+      method: 'POST',
+      body: JSON.stringify({ csv: csv, mode: mode })
+    });
+    box.innerHTML = `导入完成：新增 <b>${r.inserted}</b> 条，跳过 <b>${r.skipped}</b> 条`
+      + (r.removed ? `，先清空了 <b>${r.removed}</b> 条旧记录` : '')
+      + (r.failed ? `，<b>${r.failed}</b> 行有问题` : '')
+      + (r.errors && r.errors.length ? `<br><span style="color:var(--red)">${r.errors.map(esc).join('<br>')}</span>` : '');
+    loadWeek();
+  } catch (e) {
+    box.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
+  }
+}
+
+async function loadSyncHint() {
+  const box = document.getElementById('syncHint');
+  try {
+    const s = await api('/api/tools/timetable/sync-status');
+    if (s.canSync) {
+      // 只有「开关 L1 + 有适配器」时才出现这个入口，服务端同样会再拦一次
+      box.innerHTML = `<b>${esc(s.adapterName || '教务同步')}</b><br>${esc(s.message)}
+        <div class="row" style="margin-top:8px">
+          <input class="input" id="syncUser" placeholder="教务账号" maxlength="64" style="flex:1;min-width:100px">
+          <input class="input" id="syncPwd" type="password" placeholder="教务密码" maxlength="64" style="flex:1;min-width:100px">
+          <button class="btn sm" onclick="doSync()">同步课表</button>
+        </div>
+        <div class="hint" style="margin-top:6px;line-height:1.7">
+          密码只用于这一次同步，服务端用完立即丢弃，不保存、不写日志。要再同步需重新输入。
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span class="link-danger" onclick="clearSync()">解绑并清除已同步的课</span>
+        </div>`;
+    } else {
+      box.innerHTML = `<b>为什么没有「自动导入教务」：</b>${esc(s.message)}`;
+    }
+  } catch (e) { /* 不显示也不影响用 */ }
+}
+
+async function doSync() {
+  const user = document.getElementById('syncUser').value.trim();
+  const pwd = document.getElementById('syncPwd').value;
+  if (!user || !pwd) { toast('账号和密码都要填'); return; }
+  try {
+    const r = await api('/api/tools/timetable/sync', {
+      method: 'POST',
+      body: JSON.stringify({ userName: user, password: pwd })
+    });
+    document.getElementById('syncPwd').value = '';
+    toast(r.message);
+    loadWeek();
+    loadSyncHint();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function clearSync() {
+  if (!confirm('清除已同步的课表？手工录入和 CSV 导入的会保留。')) return;
+  try {
+    const n = await api('/api/tools/timetable/sync', { method: 'DELETE' });
+    toast('已清除 ' + n + ' 条同步记录');
+    loadWeek();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------------- DDL ---------------- */
+
+async function loadDeadlines() {
+  const box = document.getElementById('ddlList');
+  try {
+    S.deadlines = await api('/api/tools/deadlines');
+    if (!S.deadlines.length) {
+      box.innerHTML = emptyBox('还没有截止提醒', '加一条，首页和这里都会倒计时');
+      return;
+    }
+    box.innerHTML = S.deadlines.map(d => {
+      const cd = countdown(d);
+      return `<div class="ddl">
+        <div class="box ${d.done ? 'on' : ''}" onclick="toggleDdl(${d.id}, ${d.done ? 0 : 1})">${d.done ? '✓' : ''}</div>
+        <div class="mid">
+          <div class="t ${d.done ? 'done' : ''}">${esc(d.title)}</div>
+          <div class="m">${esc(d.courseName || '未分类')} · ${fmtDeadline(d.dueAt)} 截止</div>
+        </div>
+        <div class="cd ${cd.cls}">${cd.text}</div>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+function countdown(d) {
+  if (d.done) return { text: '已完成', cls: '' };
+  const h = d.remainHours;
+  if (h === null || h === undefined) return { text: '', cls: '' };
+  if (h < 0) return { text: '已过期 ' + Math.abs(h) + ' 小时', cls: 'over' };
+  if (h < 24) return { text: '还剩 ' + h + ' 小时', cls: 'warn' };
+  return { text: '还剩 ' + Math.floor(h / 24) + ' 天', cls: '' };
+}
+
+async function addDeadline() {
+  const title = document.getElementById('ddlTitle').value.trim();
+  const due = document.getElementById('ddlDue').value;
+  if (!title) { toast('写清楚要交什么'); return; }
+  if (!due) { toast('选一个截止时间'); return; }
+  try {
+    await api('/api/tools/deadlines', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: title,
+        courseName: document.getElementById('ddlCourse').value.trim() || null,
+        dueAt: due.length === 16 ? due + ':00' : due
+      })
+    });
+    document.getElementById('ddlTitle').value = '';
+    document.getElementById('ddlDue').value = '';
+    toast('加好了');
+    loadDeadlines();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function toggleDdl(id, done) {
+  try {
+    await api('/api/tools/deadlines/' + id + '/done?done=' + done, { method: 'PUT' });
+    loadDeadlines();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------------- 空教室 ---------------- */
+
+async function loadRooms() {
+  const days = document.getElementById('roomDays');
+  const today = new Date().getDay() || 7;
+  if (S.roomWeekday === null) S.roomWeekday = today;
+  days.innerHTML = [1, 2, 3, 4, 5, 6, 7].map(d =>
+    `<div class="tab ${S.roomWeekday === d ? 'on' : ''}" data-d="${d}">${WD[d]}${d === today ? ' · 今天' : ''}</div>`
+  ).join('');
+  days.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    S.roomWeekday = Number(t.dataset.d);
+    loadRooms();
+  }));
+
+  const box = document.getElementById('roomList');
+  try {
+    S.rooms = await api('/api/tools/rooms?weekday=' + S.roomWeekday);
+    if (!S.rooms.length) {
+      box.innerHTML = emptyBox('这天还没有人上报', '在下面报一间，别人就能看到');
+    } else {
+      box.innerHTML = S.rooms.map(r => `
+        <div class="room">
+          <div class="nm">${esc(r.building)} ${esc(r.roomNo)}</div>
+          <div class="mid">${r.startSection}-${r.endSection} 节 · ${esc(r.confidence)}
+            ${r.myVote !== null && r.myVote !== undefined ? '· 你报过' : ''}</div>
+          <div class="st ${r.status === 0 ? 'free' : 'busy'}">${r.status === 0 ? '空着' : '有人'}</div>
+        </div>`).join('');
+    }
+    const b = await api('/api/tools/rooms/buildings');
+    document.getElementById('bList').innerHTML = (b || []).map(x => `<option value="${esc(x)}">`).join('');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+async function vote(busy) {
+  const building = document.getElementById('rmBuilding').value.trim();
+  const roomNo = document.getElementById('rmRoom').value.trim();
+  if (!building || !roomNo) { toast('楼名和教室号都要填'); return; }
+  try {
+    await api('/api/tools/rooms/report', {
+      method: 'POST',
+      body: JSON.stringify({
+        building: building,
+        roomNo: roomNo,
+        weekday: Number(document.getElementById('rmWeekday').value),
+        startSection: Number(document.getElementById('rmStart').value),
+        endSection: Number(document.getElementById('rmEnd').value),
+        busy: busy
+      })
+    });
+    toast('记下了，谢谢');
+    S.roomWeekday = Number(document.getElementById('rmWeekday').value);
+    loadRooms();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+</script>
+</body>
+</html>

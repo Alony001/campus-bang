@@ -1,0 +1,71 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: campus-bang
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    # 默认连演示库；联测时可设 DB_URL 指向独立测试库，避免污染业务数据
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/kid_food_record}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jackson:
+    time-zone: GMT+8
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      # 不配的话默认单文件只有 1MB，传图必失败
+      max-file-size: 5MB
+      max-request-size: 10MB
+
+app:
+  upload:
+    # 相对工作目录，启动时自动创建
+    dir: ./upload
+
+# 校历：开学日期与总周数。换学期只改这两行，不改代码。
+# 当前教学周由服务端算，前端不自己推。
+campus:
+  term-start: ${TERM_START:2026-09-01}
+  term-weeks: ${TERM_WEEKS:20}
+  # 发布前提示用的词表（D6 P2）。只提示不拒绝，所以放配置里方便改。
+  # 词表是要长期维护的东西，不要硬编码在代码里。
+  sensitive-words: ${SENSITIVE_WORDS:代写,代考,刷单,返利,网贷,校园贷,赌博,博彩,色情,裸聊}
+  # 是否硬拦。默认 false = 只提示不拒绝（观察期）。
+  # 打开后命中词表直接拒绝发布（3001）。能误判就必须能申辩，所以先有申诉再开。
+  sensitive-words-block: ${SENSITIVE_BLOCK:false}
+  timetable:
+    # 内置演示适配器：返回示例课表，不连接任何教务系统。
+    # 关掉之后，即便准入开关是 L1，同步入口也会消失（因为注册表里没有可用适配器）。
+    mock-enabled: ${TIMETABLE_MOCK:true}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: isDeleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+sa-token:
+  token-name: Authorization
+  timeout: 2592000
+  is-concurrent: false
+  is-share: false
+  token-style: uuid
+  is-log: false
+
+logging:
+  # %X{traceId} 由 TraceIdFilter 写入 MDC，同一次请求的所有日志行可以串起来
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-no-trace}] %logger{28} - %msg%n"
+  level:
+    root: info
+    # 不要在生产用 debug：实测同一份代码、同一台机器，
+    # debug 下 124 RPS / p50 218ms，info 下 1240 RPS / p50 21ms。
+    # 需要排查时用 --logging.level.com.campus.bang=debug 临时打开。
+    com.campus.bang: ${APP_LOG_LEVEL:info}

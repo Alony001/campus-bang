@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>管理后台 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab admin-app">
+  <div class="navbar">
+    <div class="back" onclick="location.href='mine.html'">‹</div>
+    <div class="title">管理后台</div>
+    <div class="act" id="refresh" onclick="reload()">刷新</div>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div id="pane-board">
+    <div id="board"><div class="loading">正在加载…</div></div>
+  </div>
+
+  <div id="pane-report" style="display:none">
+    <div class="panel">
+      <h2>举报队列</h2>
+      <div class="sub">先处理「涉嫌违法」，再处理一般违规。处置会留痕：谁处理的、什么时候、做了什么。</div>
+      <div class="tabs" id="reportTabs" style="padding:0"></div>
+      <div id="reportList"><div class="loading">正在加载…</div></div>
+    </div>
+  </div>
+
+  <div id="pane-ad" style="display:none">
+    <div class="panel">
+      <h2>商业位</h2>
+      <div class="sub">
+        结构已预留，<b>默认全部关闭</b>。开启前请确认三条底线：面积不超过可视区 15%、
+        必须标「推广」、不接与校园无关的品类（网贷、医美、游戏充值、成人内容）。
+      </div>
+      <div id="adList"><div class="loading">正在加载…</div></div>
+    </div>
+    <div class="panel">
+      <h2>新增素材</h2>
+      <div class="row">
+        <select id="adPos" style="flex:1">
+          <option value="feed">首页信息流</option>
+          <option value="detail">帖子详情底部</option>
+          <option value="sidebar">PC 右侧栏</option>
+          <option value="mobile">移动端底部</option>
+          <option value="search">搜索结果顶部</option>
+        </select>
+        <input class="input" id="adAdvertiser" placeholder="广告主" maxlength="64" style="flex:1;min-width:110px">
+      </div>
+      <div class="row">
+        <input class="input" id="adTitle" placeholder="标题" maxlength="60" style="flex:2;min-width:150px">
+      </div>
+      <div class="row">
+        <input class="input" id="adSubtitle" placeholder="副标题（可不填）" maxlength="120" style="flex:1">
+      </div>
+      <div class="row">
+        <input class="input" id="adLink" placeholder="跳转地址 https://" maxlength="255" style="flex:1">
+      </div>
+      <div class="row">
+        <input class="input" id="adCategory" placeholder="品类，如 campus" maxlength="24" style="flex:1;min-width:110px">
+        <button class="btn" onclick="createAd()">保存（默认关闭）</button>
+      </div>
+      <div class="hint" id="adHint" style="margin-top:8px"></div>
+    </div>
+  </div>
+
+  <div id="pane-appeal" style="display:none">
+    <div class="panel">
+      <h2>申诉复核</h2>
+      <div class="sub">
+        被处置的人可以申诉一次。<b>原处置人不能复核自己的案子</b> —— 会提示换一名管理员。
+        撤销原处置会把内容恢复、把账号解封，不只是改个状态。
+      </div>
+      <div class="tabs" id="appealTabs" style="padding:0"></div>
+      <div id="appealList"><div class="loading">正在加载…</div></div>
+    </div>
+  </div>
+
+  <div id="pane-school" style="display:none">
+    <div class="panel">
+      <h2>教务同步准入开关</h2>
+      <div class="sub">
+        默认 <b>L0 关闭</b>：关闭时前端不显示同步入口，接口也会返回 1003。
+        改成 L1 必须填授权方与授权日期 —— 没有凭据的「已授权」等于没有。每次修改都写操作日志。
+      </div>
+      <div id="policyList"><div class="loading">正在加载…</div></div>
+    </div>
+    <div class="panel">
+      <h2>同步适配器</h2>
+      <div class="sub">
+        开关只决定「允不允许」，能不能同步还取决于有没有注册适配器。
+        当前内置的演示适配器返回示例课表，<b>不连接任何教务系统</b>；
+        真实适配器需在获得学校书面授权后另行接入。
+      </div>
+      <div class="hint" id="adapterHint" style="line-height:1.7"></div>
+    </div>
+  </div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script src="assets/chart.js"></script>
+<script>
+const A = { tab: 'board', days: 7, reportStatus: 0, appealStatus: 0 };
+document.getElementById('tab').innerHTML = renderTab('mine');
+
+if (requireLogin()) {
+  const u = currentUser();
+  if (!u || u.role !== 1) {
+    document.getElementById('board').innerHTML =
+      emptyBox('这个页面只有管理员能看', '用 admin 账号登录后再来');
+  } else {
+    renderTabs();
+    loadBoard();
+  }
+}
+
+function renderTabs() {
+  const items = [['board', '看板'], ['report', '举报'], ['appeal', '申诉'],
+    ['ad', '商业位'], ['school', '准入开关']];
+  document.getElementById('tabs').innerHTML = items.map(([k, n]) =>
+    `<div class="tab ${A.tab === k ? 'on' : ''}" data-k="${k}">${n}</div>`).join('');
+  document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click', () => {
+    A.tab = t.dataset.k;
+    renderTabs();
+    ['board', 'report', 'appeal', 'ad', 'school'].forEach(k => {
+      document.getElementById('pane-' + k).style.display = k === A.tab ? '' : 'none';
+    });
+    reload();
+  }));
+}
+
+function reload() {
+  if (A.tab === 'board') loadBoard();
+  if (A.tab === 'report') loadReports();
+  if (A.tab === 'appeal') loadAppeals();
+  if (A.tab === 'ad') loadAds();
+  if (A.tab === 'school') loadPolicies();
+}
+
+async function loadBoard() {
+  const box = document.getElementById('board');
+  try {
+    const d = await api('/api/stats/admin?days=' + A.days);
+    box.innerHTML = renderBoard(d);
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+function renderBoard(d) {
+  const cards = (d.cards || []).map(c => {
+    let delta = '';
+    if (c.delta !== null && c.delta !== undefined) {
+      const up = c.delta >= 0;
+      delta = `<div class="d ${up ? 'up' : 'down'}">${up ? '↑' : '↓'} ${Math.abs(c.delta * 100).toFixed(0)}%</div>`;
+    }
+    return `<div class="stat-card">
+      <div class="lb">${esc(c.label)}</div>
+      <div class="v">${c.value}</div>
+      ${delta}
+      <div class="h">${esc(c.hint || '')}</div>
+    </div>`;
+  }).join('');
+
+  const trend = d.trend || [];
+  const labels = trend.map(t => t.date.slice(5));
+  const series = [
+    { name: '发帖', values: trend.map(t => t.posts) },
+    { name: '办结', values: trend.map(t => t.done) },
+    { name: '活跃', values: trend.map(t => t.active) }
+  ];
+
+  const boards = (d.boards || []).map(b => ({
+    label: boardLabel(b.board),
+    value: Math.round(b.doneRate * 100),
+    sub: b.done + '/' + b.total + ' · ' + b.avgHours + 'h'
+  }));
+
+  const todo = (d.staleNoReply || []).map(p => `
+    <div class="todo" onclick="location.href='post.html?id=${p.id}'">
+      <span class="t">${esc(p.title)}</span>
+      <span class="w">${p.viewCount} 次看 · 超 48h 无人回</span>
+    </div>`).join('');
+
+  const reports = (d.pendingReports || []).map(r => `
+    <button type="button" class="todo admin-case" onclick="openPendingReport(${Number(r.id)})">
+      <span class="t">举报：${esc(r.targetTitle || '')}</span>
+      <span class="w">${esc(reasonName(r.reasonCode))} ›</span>
+    </button>`).join('');
+
+  return `
+  <div class="tabs" style="padding:12px 14px 0">
+    <div class="tab ${A.days === 7 ? 'on' : ''}" onclick="setDays(7)">近 7 天</div>
+    <div class="tab ${A.days === 30 ? 'on' : ''}" onclick="setDays(30)">近 30 天</div>
+  </div>
+
+  <div class="panel admin-queue">
+    <h2>待办队列</h2>
+    <div class="sub">先处理举报，再查看趋势。</div>
+    ${reports}${todo}
+    ${(!reports && !todo) ? '<div class="hint">暂时没有待办。</div>' : ''}
+  </div>
+
+  <div class="stat-cards">${cards}</div>
+
+  <div class="panel">
+    <h2>趋势</h2>
+    <div class="sub">这周比上周好还是差。跨天的读日快照，今天的实时算。</div>
+    ${svgLine({ labels: labels, series: series, height: 190, empty: '还没有足够的数据' })}
+  </div>
+
+  <div class="panel">
+    <h2>转化漏斗</h2>
+    <div class="sub">用户卡在哪一步。「发了没人回」和「有人回但办不成」是两种病，解法完全不同。</div>
+    ${svgFunnel({ steps: d.funnel || [], empty: '还没有帖子' })}
+  </div>
+
+  <div class="panel">
+    <h2>板块健康度</h2>
+    <div class="sub">哪个板块在空转。条形是办结率，后面是办结数/总数与平均首条回应时长。</div>
+    ${svgBars({ items: boards, max: 100, suffix: '%', empty: '还没有数据' })}
+  </div>
+
+  <div class="panel">
+    <h2>活跃分布</h2>
+    <div class="sub">什么时候该推内容。横轴是小时，纵轴是星期。</div>
+    ${svgHeatmap({ cells: d.heatmap || [] })}
+  </div>
+
+  <div class="hint" style="padding:0 14px 20px">更新于 ${esc(d.updatedAt || '')} · 缓存 5 分钟</div>`;
+}
+
+function setDays(n) { A.days = n; loadBoard(); }
+
+function reasonName(code) {
+  return ({ spam: '广告刷屏', fraud: '诈骗', abuse: '辱骂攻击', porn: '色情内容', illegal: '涉嫌违法' })[code] || '其它';
+}
+
+/* ---------------- 举报 ---------------- */
+
+function openPendingReport(id) {
+  A.reportStatus = 0;
+  A.reportPage = 1;
+  A.focusReport = id;
+  document.querySelector('#tabs [data-k="report"]').click();
+}
+
+async function loadReports() {
+  const generation = A.reportGeneration = (A.reportGeneration || 0) + 1;
+  const tabs = document.getElementById('reportTabs');
+  tabs.innerHTML = [[0, '待处理'], [1, '已处理'], [2, '已驳回']].map(([v, n]) =>
+    `<div class="tab ${A.reportStatus === v ? 'on' : ''}" data-v="${v}">${n}</div>`).join('');
+  tabs.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    A.reportStatus = Number(t.dataset.v);
+    A.reportPage = 1;
+    A.focusReport = null;
+    loadReports();
+  }));
+
+  const box = document.getElementById('reportList');
+  try {
+    const page = A.reportPage || 1;
+    const d = await api(`/api/reports/admin?status=${A.reportStatus}&page=${page}&size=20`);
+    if (generation !== A.reportGeneration || A.tab !== 'report') return;
+    if (!d.list.length && page > 1) { A.reportPage = page - 1; return loadReports(); }
+    if (!d.list.length) {
+      box.innerHTML = emptyBox('这个队列是空的', A.reportStatus === 0 ? '暂时没有待处理的举报' : '');
+      return;
+    }
+    const total = Math.max(1, Math.ceil(d.total / 20));
+    box.innerHTML = d.list.map(r => reportRow(r)).join('') + `<div class="row" aria-label="举报分页">
+      <button type="button" class="btn sm ghost" onclick="moveReportPage(-1)" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+      <span class="hint">第 ${page} / ${total} 页 · 共 ${Number(d.total)} 条</span>
+      <button type="button" class="btn sm ghost" onclick="moveReportPage(1)" ${page >= total ? 'disabled' : ''}>下一页</button>
+    </div>`;
+    if (A.focusReport) {
+      const row = document.getElementById('report-' + A.focusReport);
+      A.focusReport = null;
+      if (row) { row.focus(); row.scrollIntoView({ block: 'center' }); }
+      else toast('这条举报不在当前页，可能已经被处理。');
+    }
+  } catch (e) {
+    if (generation === A.reportGeneration) box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+function moveReportPage(delta) {
+  A.reportPage = Math.max(1, (A.reportPage || 1) + delta);
+  loadReports();
+}
+
+function reportRow(r) {
+  const sev = r.severity === 2
+    ? '<span class="badge b-off">涉嫌违法</span>'
+    : '<span class="badge b-exp">一般违规</span>';
+  const acts = r.status === 0 ? `
+    <div class="row" style="margin-top:8px">
+      <input class="input" id="note-${r.id}" placeholder="处置说明（可不填）" maxlength="200"
+        style="flex:1;min-width:130px;padding:7px 10px;font-size:13px">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn sm" onclick="handle(${r.id}, 1)">删除内容</button>
+      <button class="btn sm ghost" onclick="handle(${r.id}, 2)">封禁用户</button>
+      <button class="btn sm ghost" onclick="handle(${r.id}, 3)">删并封</button>
+      <button class="btn sm ghost" onclick="handle(${r.id}, 0)">驳回</button>
+    </div>` : `
+    <div class="hint" style="margin-top:6px">
+      ${esc(handleText(r.actionTaken))}${r.handleNote ? ' · ' + esc(r.handleNote) : ''}
+    </div>
+    <div class="row" style="margin-top:6px">
+      ${r.published === 1
+        ? `<span class="badge b-live">已公示</span>
+           <span class="link-danger" onclick="publish(${r.id}, false)">取消公示</span>`
+        : r.status === 1 && r.actionTaken > 0 ? `<button type="button" class="btn sm ghost" onclick="publish(${r.id}, true)">公示这条</button>` : ''}
+    </div>`;
+
+  return `<article class="panel" id="report-${Number(r.id)}" tabindex="-1" style="margin:12px 0;padding:12px">
+    <div class="row" style="align-items:center;gap:8px">
+      ${sev}<span class="tag">${esc(r.targetType === 'post' ? '帖子' : r.targetType === 'comment' ? '评论' : '用户')}</span>
+      <span class="tag">${esc(reasonName(r.reasonCode))}</span>
+      <span style="flex:1"></span>
+      <span class="hint">${fmtTime(r.createTime)}</span>
+    </div>
+    <div style="font-size:14px;font-weight:600;margin-top:8px;word-break:break-word">
+      ${esc(r.targetTitle || '')}
+    </div>
+    ${r.detail ? `<div class="hint" style="margin-top:6px;line-height:1.7">举报说明：${esc(r.detail)}</div>` : ''}
+    <div class="hint" style="margin-top:6px">举报人：${esc(r.reporterNick || '')}</div>
+    ${acts}
+  </article>`;
+}
+
+function handleText(a) {
+  return ({ 0: '已驳回', 1: '已删除内容', 2: '已封禁用户', 3: '已删除并封禁' })[a] || '';
+}
+
+/** 公示：只公示「判了什么、为什么判」，不公示举报人与被处置人 */
+async function publish(id, on) {
+  try {
+    await api('/api/reports/admin/' + id + '/publish?published=' + on, { method: 'PUT' });
+    toast(on ? '已公示' : '已取消公示');
+    loadReports();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function handle(id, action) {  const noteEl = document.getElementById('note-' + id);
+  const note = noteEl ? noteEl.value.trim() : '';
+  const warning = { 1: '确定删除这条被举报的内容？', 2: '确定封禁这个账号？对方只能查看处置或申诉。',
+    3: '确定删除这条内容并封禁账号？对方只能查看处置或申诉。' }[action];
+  if (warning && !confirm(warning)) return;
+  try {
+    await api('/api/reports/admin/' + id + '/handle', {
+      method: 'PUT',
+      body: JSON.stringify({ action: action, note: note || null })
+    });
+    toast('已处理');
+    loadReports();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------------- 商业位 ---------------- */
+
+async function loadAds() {
+  const box = document.getElementById('adList');
+  try {
+    const list = await api('/api/ads/admin');
+    if (!list.length) {
+      box.innerHTML = '<div class="hint">还没有素材。</div>';
+      return;
+    }
+    box.innerHTML = `<table class="tbl"><thead><tr>
+      <th>位置</th><th>标题</th><th>状态</th><th>曝光/点击</th><th></th>
+    </tr></thead><tbody>${list.map(a => `
+      <tr>
+        <td>${esc(posName(a.position))}</td>
+        <td>${esc(a.title)}</td>
+        <td>${a.enabled === 1 ? '<span class="badge b-live">已开启</span>' : '<span class="badge b-done">关闭</span>'}</td>
+        <td>${a.impressionCount || 0} / ${a.clickCount || 0}</td>
+        <td><span class="link-danger" onclick="toggleAd(${a.id}, ${a.enabled === 1 ? 0 : 1})">
+          ${a.enabled === 1 ? '关闭' : '开启'}</span></td>
+      </tr>`).join('')}</tbody></table>`;
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+function posName(p) {
+  return ({ feed: '信息流', detail: '详情底', sidebar: '右栏', mobile: '移动底条', search: '搜索顶' })[p] || p;
+}
+
+async function toggleAd(id, enabled) {
+  try {
+    await api('/api/ads/admin/' + id + '/enabled?enabled=' + enabled, { method: 'PUT' });
+    toast(enabled === 1 ? '已开启' : '已关闭');
+    loadAds();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function createAd() {
+  const hint = document.getElementById('adHint');
+  const body = {
+    position: document.getElementById('adPos').value,
+    title: document.getElementById('adTitle').value.trim(),
+    subtitle: document.getElementById('adSubtitle').value.trim() || null,
+    linkUrl: document.getElementById('adLink').value.trim(),
+    advertiser: document.getElementById('adAdvertiser').value.trim() || null,
+    category: document.getElementById('adCategory').value.trim() || null,
+    enabled: 0
+  };
+  if (!body.title || !body.linkUrl) { toast('标题和跳转地址要填'); return; }
+  try {
+    await api('/api/ads/admin', { method: 'POST', body: JSON.stringify(body) });
+    hint.textContent = '已保存，默认关闭。要上线请在列表里点「开启」。';
+    document.getElementById('adTitle').value = '';
+    document.getElementById('adSubtitle').value = '';
+    document.getElementById('adLink').value = '';
+    loadAds();
+  } catch (e) {
+    hint.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
+  }
+}
+
+/* ---------------- 申诉复核 ---------------- */
+
+async function loadAppeals() {
+  const tabs = document.getElementById('appealTabs');
+  tabs.innerHTML = [[0, '待复核'], [1, '维持'], [2, '已撤销']].map(([v, n]) =>
+    `<div class="tab ${A.appealStatus === v ? 'on' : ''}" data-v="${v}">${n}</div>`).join('');
+  tabs.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    A.appealStatus = Number(t.dataset.v);
+    loadAppeals();
+  }));
+
+  const box = document.getElementById('appealList');
+  try {
+    const d = await api('/api/reports/admin/appeals?status=' + A.appealStatus + '&size=20');
+    if (!d.list.length) {
+      box.innerHTML = emptyBox('这个队列是空的', A.appealStatus === 0 ? '暂时没有待复核的申诉' : '');
+      return;
+    }
+    box.innerHTML = d.list.map(a => {
+      const acts = a.status === 0 ? `
+        <div class="row" style="margin-top:8px">
+          <input class="input" id="rnote-${a.id}" placeholder="复核意见（必须写）" maxlength="200"
+            style="flex:1;min-width:130px;padding:7px 10px;font-size:13px">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm" onclick="review(${a.id}, 2)">撤销原处置</button>
+          <button class="btn sm ghost" onclick="review(${a.id}, 1)">维持原处置</button>
+        </div>` : `
+        <div class="hint" style="margin-top:6px">
+          ${a.status === 2 ? '已撤销原处置' : '维持原处置'}${a.reviewNote ? ' · ' + esc(a.reviewNote) : ''}
+        </div>`;
+      return `<div class="panel" style="margin:12px 0;padding:12px">
+        <div class="row" style="align-items:center;gap:8px">
+          <span class="badge ${a.status === 2 ? 'b-live' : a.status === 1 ? 'b-done' : 'b-exp'}">
+            ${a.status === 0 ? '待复核' : a.status === 1 ? '维持' : '已撤销'}</span>
+          <span class="tag">${esc(a.reportReason || '')}</span>
+          <span class="tag">${esc(a.reportAction === 1 ? '删除内容' : a.reportAction === 2 ? '封禁账号' : a.reportAction === 3 ? '删除并封禁' : '无处置')}</span>
+          <span style="flex:1"></span>
+          <span class="hint">${fmtTime(a.createTime)}</span>
+        </div>
+        <div style="font-size:14px;font-weight:600;margin-top:8px">${esc(a.targetTitle || '')}</div>
+        <div class="hint" style="margin-top:6px;line-height:1.7">申诉人：${esc(a.appellantNick || '')}</div>
+        <div class="hint" style="margin-top:6px;line-height:1.7">理由：${esc(a.reason || '')}</div>
+        ${acts}
+      </div>`;
+    }).join('');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+async function review(id, decision) {
+  const noteEl = document.getElementById('rnote-' + id);
+  const note = noteEl ? noteEl.value.trim() : '';
+  if (!note) { toast('复核意见必须写'); return; }
+  if (decision === 2 && !confirm('撤销原处置？内容会恢复、账号会解封。')) return;
+  try {
+    await api('/api/reports/admin/appeals/' + id + '/review', {
+      method: 'PUT', body: JSON.stringify({ decision: decision, note: note })
+    });
+    toast(decision === 2 ? '已撤销原处置' : '已维持原处置');
+    loadAppeals();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------------- 准入开关 ---------------- */
+
+async function loadPolicies() {
+  const box = document.getElementById('policyList');
+  try {
+    const list = await api('/api/tools/admin/policies');
+    if (!list.length) {
+      box.innerHTML = '<div class="hint">还没有登记学校。</div>';
+      return;
+    }
+    box.innerHTML = list.map(p => {
+      const open = p.level === 1;
+      return `<div class="panel" style="margin:0 0 12px;padding:12px">
+        <div class="row" style="align-items:center;gap:8px">
+          <b style="font-size:14px">${esc(p.schoolName)}</b>
+          <span class="badge ${open ? 'b-live' : 'b-done'}">${open ? 'L1 已授权' : 'L0 关闭'}</span>
+          <span style="flex:1"></span>
+          <span class="hint">适配器：${esc(p.adapterCode || '未配置')}</span>
+        </div>
+        ${p.remark ? `<div class="hint" style="margin-top:6px">${esc(p.remark)}</div>` : ''}
+        <div class="row" style="margin-top:8px">
+          <input class="input" id="gp-${p.id}" placeholder="授权方，如 教务处" maxlength="64"
+            value="${esc(p.grantParty || '')}" style="flex:1;min-width:120px;padding:7px 10px;font-size:13px">
+          <input class="input" id="gd-${p.id}" type="date" value="${esc(p.grantedAt || '')}"
+            style="flex:0 0 140px;padding:7px 10px;font-size:13px">
+        </div>
+        <div class="row" style="margin-top:8px">
+          ${open
+            ? `<button class="btn sm ghost" onclick="savePolicy(${p.id}, 0)">切回 L0 关闭</button>`
+            : `<button class="btn sm" onclick="savePolicy(${p.id}, 1)">开通 L1（需填授权方与日期）</button>`}
+        </div>
+      </div>`;
+    }).join('');
+
+    const s = await api('/api/tools/timetable/sync-status');
+    document.getElementById('adapterHint').innerHTML =
+      `当前状态：<b>${s.canSync ? '可同步' : '不可同步'}</b> · 适配器 ${esc(s.adapterName || '无')}<br>${esc(s.message)}`;
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+async function savePolicy(id, level) {
+  const gp = document.getElementById('gp-' + id).value.trim();
+  const gd = document.getElementById('gd-' + id).value;
+  if (level === 1 && (!gp || !gd)) { toast('L1 必须填授权方与授权日期'); return; }
+  if (level === 1 && !confirm('确认已获得学校书面授权？开启后用户会看到同步入口。')) return;
+  try {
+    await api('/api/tools/admin/policies/' + id, {
+      method: 'PUT',
+      body: JSON.stringify({
+        schoolName: '本校', level: level,
+        grantParty: level === 1 ? gp : null,
+        grantedAt: level === 1 ? gd : null,
+        adapterCode: 'mock',
+        remark: level === 1 ? '已登记授权，适配器：内置演示' : '未与学校达成书面授权'
+      })
+    });
+    toast(level === 1 ? '已开通 L1' : '已切回 L0');
+    loadPolicies();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+</script>
+</body>
+</html>

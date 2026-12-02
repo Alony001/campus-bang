@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>消息 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="top">
+    <div class="brand">
+      <h1>消息</h1>
+      <div class="acts" id="acts"></div>
+    </div>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div id="list"><div class="loading">正在加载…</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('inbox');
+
+if (!token()) {
+  location.href = 'login.html?next=' + encodeURIComponent('inbox.html');
+}
+
+/** 聊天与通知是两个来源，但都是「有人找你」，所以放同一个 Tab 下的两个页内 Tab */
+const state = { tab: 'chat', notices: [], unreadNotices: 0 };
+
+function renderTabs() {
+  document.getElementById('tabs').innerHTML = [
+    ['chat', '聊天'],
+    ['notice', '通知' + (state.unreadNotices ? ' · ' + state.unreadNotices : '')]
+  ].map(([k, n]) => `<div class="tab ${state.tab === k ? 'on' : ''}" data-k="${k}">${n}</div>`).join('');
+  document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click', () => {
+    state.tab = t.dataset.k;
+    renderTabs();
+    state.tab === 'chat' ? loadChats() : loadNotices();
+  }));
+  document.getElementById('acts').innerHTML = state.tab === 'notice' && state.unreadNotices
+    ? '<a onclick="readAll()">全部已读</a>' : '';
+}
+
+async function load() {
+  // 先拿一次未读数：Tab 上的数字要靠它，不能等用户点进通知才知道
+  try {
+    state.unreadNotices = await api('/api/notifications/unread-count');
+  } catch (e) {
+    state.unreadNotices = 0;
+  }
+  renderTabs();
+  state.tab === 'chat' ? loadChats() : loadNotices();
+}
+
+async function loadChats() {
+  const box = document.getElementById('list');
+  try {
+    const list = await api('/api/conversations');
+    if (!list.length) {
+      box.innerHTML = `
+        <div class="empty" style="padding-top:70px">
+          <div class="big">还没有聊天</div>
+          <div>在帖子里点「联系他」，就能和发帖的同学说上话。</div>
+          <div style="margin-top:18px">
+            <a class="btn ghost" href="index.html" style="display:inline-block;padding:9px 16px">去广场看看</a>
+          </div>
+        </div>`;
+      return;
+    }
+    box.innerHTML = list.map(c => `
+      <div class="conv" onclick="location.href='chat.html?id=${c.id}'">
+        <div class="avatar">${esc(initial(c.peerNick))}</div>
+        <div class="mid">
+          <div class="nm">${esc(c.peerNick)}${c.postTitle ? `<span class="from">${esc(c.postTitle)}</span>` : ''}</div>
+          <div class="last">${esc(c.lastContent || '还没有消息')}</div>
+        </div>
+        <div class="right">
+          <div class="time">${c.lastTime ? fmtTime(c.lastTime) : ''}</div>
+          ${c.unread ? `<div class="dot">${c.unread}</div>` : ''}
+        </div>
+      </div>`).join('');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+async function loadNotices() {
+  const box = document.getElementById('list');
+  try {
+    const d = await api('/api/notifications?size=50');
+    state.notices = d.list || [];
+    if (!state.notices.length) {
+      box.innerHTML = emptyBox('还没有通知', '有人回复你、举报有结果、组队有人报名时，会出现在这里');
+      return;
+    }
+    box.innerHTML = state.notices.map(n => `
+      <div class="conv" onclick="openNotice(${n.id}, '${esc(n.refType || '')}', ${n.refId || 0})">
+        <div class="avatar">${noticeIcon(n.type)}</div>
+        <div class="mid">
+          <div class="nm">${esc(n.title)}${n.isRead ? '' : ' <span class="tag">未读</span>'}</div>
+          <div class="last">${esc(n.body || '')}</div>
+        </div>
+        <div class="right"><div class="time">${fmtTime(n.createTime)}</div></div>
+      </div>`).join('');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+function noticeIcon(type) {
+  return ({ reply: '↩', comment: '💬', report: '⚑', join: '✚', system: 'i' })[type] || 'i';
+}
+
+/** 点通知：标已读，然后跳到它指向的地方 */
+async function openNotice(id, refType, refId) {
+  try {
+    await api('/api/notifications/' + id + '/read', { method: 'PUT' });
+  } catch (e) { /* 已读过或不存在都不影响跳转 */ }
+  if (refType === 'post' && refId) { location.href = 'post.html?id=' + refId; return; }
+  if (refType === 'report') { location.href = 'workbench.html'; return; }
+  load();
+}
+
+async function readAll() {
+  try {
+    await api('/api/notifications/read-all', { method: 'PUT' });
+    toast('都标已读了');
+    load();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+load();
+</script>
+</body>
+</html>

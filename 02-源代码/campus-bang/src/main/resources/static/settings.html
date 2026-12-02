@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>设置 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="history.length > 1 ? history.back() : location.href='mine.html'">←</div>
+    <div class="title">设置</div>
+    <div class="act"></div>
+  </div>
+
+  <div id="form">
+    <div class="loading">正在加载…</div>
+  </div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('mine');
+if (!requireLogin()) { /* 已跳登录 */ }
+
+let profile = null;
+
+async function load() {
+  try {
+    const u = await api('/api/auth/me');
+    profile = u;
+    document.getElementById('form').innerHTML = `
+      <div class="field">
+        <label>昵称（别人看到的名字）</label>
+        <input class="input" id="nickName" maxlength="30" value="${esc(u.nickName)}">
+      </div>
+      <div class="field">
+        <label>头像（可选，上传一张图）</label>
+        <input class="input" id="avatarFile" type="file" accept="image/jpeg,image/png,image/webp"
+               onchange="uploadAvatar(this)" style="padding:8px">
+        <input class="input" id="avatar" maxlength="255" placeholder="也可以直接填图片地址"
+               value="${esc(u.avatar || '')}" style="margin-top:8px">
+        <div id="avatarPreview">${u.avatar ? `<img class="post-cover" src="${esc(u.avatar)}" alt="头像">` : ''}</div>
+      </div>
+      <div class="field">
+        <label>院系</label>
+        <input class="input" id="campusDept" maxlength="64" value="${esc(u.campusDept || '')}">
+      </div>
+      <div class="field">
+        <label>年级（入学年份）</label>
+        <input class="input" id="grade" type="number" min="1900" max="2100" value="${u.grade == null ? '' : u.grade}">
+      </div>
+      <div class="field">
+        <label>简介（最多 200 字）</label>
+        <textarea class="input" id="bio" rows="3" maxlength="200">${esc(u.bio || '')}</textarea>
+      </div>
+      <div class="field">
+        <label>
+          <input type="checkbox" id="smartAssist" ${u.smartAssist === 1 ? 'checked' : ''}>
+          智能辅助（发帖自动猜分类、填标签）
+        </label>
+        <div class="hint">关掉之后发帖不再自动填充，搜索只做关键词匹配。</div>
+      </div>
+      <div class="hint" id="err" style="color:var(--red);margin-top:10px"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" onclick="save()">保存</button>
+        <button class="btn ghost" onclick="location.href='mine.html'">返回</button>
+      </div>`;
+  } catch (e) {
+    document.getElementById('form').innerHTML = emptyBox('打不开设置', e.message);
+  }
+}
+
+/** 上传走 FormData，不能带 Content-Type，否则 boundary 会丢 */
+async function uploadAvatar(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const box = document.getElementById('avatarPreview');
+  box.innerHTML = '<div class="hint">正在上传…</div>';
+  const fd = new FormData();
+  fd.append('file', f);
+  try {
+    const res = await fetch('/api/upload/image', {
+      method: 'POST',
+      headers: token() ? { Authorization: token() } : {},
+      body: fd
+    });
+    const body = await res.json().catch(() => null);
+    if (!body || body.code !== 0) throw new Error((body && body.message) || '上传失败');
+    document.getElementById('avatar').value = body.data;
+    box.innerHTML = `<img class="post-cover" src="${esc(body.data)}" alt="头像">`;
+  } catch (e) {
+    box.innerHTML = `<div class="hint" style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+
+async function save() {
+  const err = document.getElementById('err');
+  err.textContent = '';
+  const nickName = document.getElementById('nickName').value.trim();
+  if (!nickName) { err.textContent = '昵称不能为空'; return; }
+
+  const gradeRaw = document.getElementById('grade').value.trim();
+  const body = {
+    nickName,
+    avatar: document.getElementById('avatar').value.trim() || null,
+    campusDept: document.getElementById('campusDept').value.trim() || null,
+    grade: gradeRaw === '' ? null : Number(gradeRaw),
+    bio: document.getElementById('bio').value.trim() || null,
+    smartAssist: document.getElementById('smartAssist').checked ? 1 : 0
+  };
+
+  try {
+    const u = await api('/api/auth/profile', { method: 'PUT', body: JSON.stringify(body) });
+    localStorage.setItem('campus_user', JSON.stringify(u));
+    toast('保存好了');
+    setTimeout(() => location.href = 'mine.html', 600);
+  } catch (e) {
+    err.textContent = e.message;
+  }
+}
+
+load();
+</script>
+</body>
+</html>

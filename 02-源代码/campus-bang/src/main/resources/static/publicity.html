@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>处置公示 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="location.href='mine.html'">‹</div>
+    <div class="title">处置公示</div>
+    <div class="act"></div>
+  </div>
+
+  <div class="panel">
+    <div class="sub" style="margin:0">
+      这里公示管理员处理过的举报：<b>判了什么、为什么判</b>。
+      不公示举报人，也不公示被处置人 —— 目的是让规则可预期，不是把人挂出来。
+    </div>
+  </div>
+
+  <div id="list"><div class="loading">正在加载…</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+document.getElementById('tab').innerHTML = renderTab('mine');
+
+let state = { page: 1, size: 20, total: 0, items: [] };
+
+async function load(append) {
+  const box = document.getElementById('list');
+  try {
+    const d = await api('/api/reports/public?page=' + state.page + '&size=' + state.size);
+    state.total = d.total;
+    state.items = append ? state.items.concat(d.list) : d.list;
+    if (!state.items.length) {
+      box.innerHTML = emptyBox('还没有公示', '管理员处理举报后可以选择公示，让规则看得见');
+      return;
+    }
+    box.innerHTML = state.items.map(r => `
+      <div class="panel" style="margin:12px 14px">
+        <div class="row" style="align-items:center;gap:8px">
+          <span class="tag">${esc(r.targetTypeLabel)}</span>
+          <span class="tag">${esc(r.reasonLabel)}</span>
+          <span class="badge b-off">${esc(r.actionLabel)}</span>
+          <span style="flex:1"></span>
+          <span class="hint">${r.publishedAt ? fmtTime(r.publishedAt) : ''}</span>
+        </div>
+        ${r.note ? `<div style="font-size:14px;margin-top:8px;line-height:1.7">${esc(r.note)}</div>` : ''}
+      </div>`).join('')
+      + (state.items.length < state.total
+        ? '<div class="loading" id="more">正在加载…</div>'
+        : '<div class="loading">没有更多了</div>');
+  } catch (e) {
+    box.innerHTML = emptyBox('没加载出来', e.message);
+  }
+}
+
+window.addEventListener('scroll', () => {
+  if (window._pubLoading || !state.items.length) return;
+  if (window.innerHeight + window.scrollY < document.body.offsetHeight - 300) return;
+  if (state.items.length >= state.total) return;
+  window._pubLoading = true;
+  state.page += 1;
+  load(true).finally(() => { window._pubLoading = false; });
+});
+
+load(false);
+</script>
+</body>
+</html>

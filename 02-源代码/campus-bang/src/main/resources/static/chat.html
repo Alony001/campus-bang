@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>聊天 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app">
+  <div class="navbar">
+    <div class="back" onclick="location.href='inbox.html'">←</div>
+    <div class="title" id="peer">聊天</div>
+    <div class="act"></div>
+  </div>
+
+  <div class="chat" id="chat"><div class="loading">正在加载…</div></div>
+</div>
+
+<div class="stickybar">
+  <div class="inner" style="flex-direction:column;align-items:stretch">
+    <div class="row" style="justify-content:space-between;font-size:12px;color:var(--sub);margin-bottom:6px">
+      <span id="mode">普通消息</span>
+      <span id="toggle" style="cursor:pointer;color:var(--accent)" onclick="toggleTemp()">改成临时联系方式</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:flex-end">
+      <textarea class="small" id="input" rows="1" placeholder="说点什么…"></textarea>
+      <button class="btn" id="send" onclick="send()">发送</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+const convId = params.get('id');
+let peerNick = params.get('peer') || '同学';
+let tempMode = false;
+let lastRendered = '';
+
+document.getElementById('peer').textContent = peerNick;
+
+if (!token()) {
+  location.href = 'login.html?next=' + encodeURIComponent('chat.html?id=' + convId);
+}
+
+function toggleTemp() {
+  tempMode = !tempMode;
+  document.getElementById('mode').textContent = tempMode ? '临时联系方式（24 小时后自动隐藏）' : '普通消息';
+  document.getElementById('toggle').textContent = tempMode ? '改回普通消息' : '改成临时联系方式';
+  document.getElementById('input').placeholder = tempMode ? '填微信号 / 手机号，到期后对方看不到' : '说点什么…';
+}
+
+function bubble(m) {
+  const who = m.mine ? '我' : (m.senderNick || peerNick);
+  return `
+    <div class="msg ${m.mine ? 'mine' : ''}">
+      <div class="avatar">${esc(initial(who))}</div>
+      <div class="bubble ${m.expired ? 'expired' : ''}">${esc(m.content)}</div>
+    </div>`;
+}
+
+async function load() {
+  const box = document.getElementById('chat');
+  try {
+    const list = await api(`/api/conversations/${convId}/messages`);
+
+    // 从对方消息里补昵称（从帖子点进来时已带上，这里兜底）
+    const other = list.find(m => !m.mine);
+    if (other && other.senderNick) {
+      peerNick = other.senderNick;
+      document.getElementById('peer').textContent = peerNick;
+    }
+
+    const html = list.length
+      ? list.map(bubble).join('')
+      : `<div class="chat-tip">还没有消息，说点什么吧</div>`;
+
+    if (html !== lastRendered) {
+      const atBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 120;
+      box.innerHTML = html;
+      lastRendered = html;
+      if (atBottom || !window._loaded) {
+        window.scrollTo(0, document.body.scrollHeight);
+        window._loaded = true;
+      }
+    }
+    api(`/api/conversations/${convId}/read`, { method: 'PUT' }).catch(() => {});
+  } catch (e) {
+    box.innerHTML = emptyBox('打不开这个聊天', e.message);
+  }
+}
+
+async function send() {
+  const el = document.getElementById('input');
+  const content = el.value.trim();
+  if (!content) { toast('说点什么吧'); return; }
+
+  const btn = document.getElementById('send');
+  btn.disabled = true;
+  try {
+    await api(`/api/conversations/${convId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content, type: tempMode ? 2 : 1, ttlHours: tempMode ? 24 : null })
+    });
+    el.value = '';
+    if (tempMode) toggleTemp();
+    await load();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+});
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

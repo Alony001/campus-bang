@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>主页 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="navbar">
+    <div class="back" onclick="history.length > 1 ? history.back() : location.href='index.html'">‹</div>
+    <div class="title">主页</div>
+    <div class="act" id="navAct"></div>
+  </div>
+  <div id="body"><div class="loading">正在加载…</div></div>
+</div>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+const userId = Number(new URLSearchParams(location.search).get('id'));
+document.getElementById('tab').innerHTML = renderTab('mine');
+
+let profile = null;
+let posts = [];
+
+if (!userId) {
+  document.getElementById('body').innerHTML = emptyBox('链接不对', '回广场看看');
+} else {
+  load();
+}
+
+async function load() {
+  const box = document.getElementById('body');
+  try {
+    profile = await api('/api/users/' + userId);
+    const d = await api('/api/posts?authorId=' + userId + '&size=10');
+    posts = d.list || [];
+    box.innerHTML = render();
+  } catch (e) {
+    box.innerHTML = emptyBox('打不开这个主页', e.message);
+  }
+}
+
+function render() {
+  const p = profile;
+  const contact = contactAction(p);
+  return `
+  <div class="profile">
+    <div class="avatar">${p.avatar
+      ? `<img src="${esc(p.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`
+      : esc(initial(p.nickName))}</div>
+    <div>
+      <div class="nm">${esc(p.nickName)}${p.self ? '（我）' : ''}</div>
+      <div class="sub">${esc(p.campusDept || '还没填院系')}${p.grade ? ' · ' + p.grade + ' 级' : ''}</div>
+      ${p.bio ? `<div class="sub">${esc(p.bio)}</div>` : ''}
+      <div class="stat">办成 <b>${p.doneCount}</b> 件 · 关注 <b>${p.followingCount}</b> · 粉丝 <b>${p.followerCount}</b></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:0">
+    <div class="row">
+      ${p.self
+        ? `<button class="btn ghost" onclick="location.href='settings.html'">编辑资料</button>
+           <button class="btn ghost" onclick="location.href='relations.html'">关注与通讯录</button>`
+        : `${followButton(p)}${contact}${messageButton(p)}`}
+    </div>
+    ${p.blockedBy ? `<div class="hint" style="margin-top:10px">对方设置了不接收你的消息与关注。</div>` : ''}
+  </div>
+
+  <div class="section"><h2>他发的事</h2></div>
+  <div class="list" id="posts">
+    ${posts.length ? posts.map(postCard).join('') : emptyBox('还没有发过', '')}
+  </div>`;
+}
+
+function followButton(p) {
+  if (p.following) {
+    return `<button class="btn ghost" onclick="unfollow()">已关注</button>`;
+  }
+  return `<button class="btn" onclick="follow()">关注</button>`;
+}
+
+function contactAction(p) {
+  if (p.contactStatus === 1) {
+    return `<button class="btn ghost" disabled>已是好友</button>`;
+  }
+  if (p.contactStatus === 0) {
+    return `<button class="btn ghost" disabled>等对方通过</button>`;
+  }
+  if (p.contactStatus === 2) {
+    return `<button class="btn" onclick="location.href='relations.html'">处理好友申请</button>`;
+  }
+  return `<button class="btn ghost" onclick="applyContact()">加好友</button>`;
+}
+
+function messageButton(p) {
+  return `<button class="btn ghost" onclick="startChat()">私信</button>`;
+}
+
+async function follow() {
+  if (!token()) { location.href = 'login.html?next=' + encodeURIComponent('user.html?id=' + userId); return; }
+  try {
+    await api('/api/users/' + userId + '/follow', { method: 'POST' });
+    toast('已关注');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
+async function unfollow() {
+  try {
+    await api('/api/users/' + userId + '/follow', { method: 'DELETE' });
+    toast('已取消关注');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
+async function applyContact() {
+  if (!token()) { location.href = 'login.html?next=' + encodeURIComponent('user.html?id=' + userId); return; }
+  try {
+    await api('/api/contacts', { method: 'POST', body: JSON.stringify({ targetId: userId }) });
+    toast('申请已发出');
+    load();
+  } catch (e) { toast(e.message); }
+}
+
+async function startChat() {
+  if (!token()) { location.href = 'login.html?next=' + encodeURIComponent('user.html?id=' + userId); return; }
+  try {
+    const id = await api('/api/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ targetId: userId, targetUserId: userId })
+    });
+    location.href = `chat.html?id=${id}&peer=${encodeURIComponent(profile.nickName || '同学')}`;
+  } catch (e) { toast(e.message); }
+}
+</script>
+</body>
+</html>

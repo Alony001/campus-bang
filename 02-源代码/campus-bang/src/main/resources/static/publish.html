@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>发一条 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  .big{display:block;width:calc(100% - 28px);margin:14px auto 0;min-height:clamp(140px,28vh,230px);font-size:16px;line-height:1.8;border:1px solid var(--line);padding:14px;background:var(--surface)}
+  .big:focus{border-color:var(--accent)}
+  .guess{font-size:13px;color:var(--accent);padding:0 14px;min-height:20px}
+  .boardrow{display:flex;gap:8px;overflow-x:auto;padding:4px 0 2px;scrollbar-width:none}
+  .boardrow::-webkit-scrollbar{display:none}
+  .divider{height:1px;background:var(--line);margin:0 14px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="navbar">
+    <div class="back" style="font-size:14px;width:44px" onclick="history.back()">取消</div>
+    <div class="title">发一条</div>
+    <button type="button" class="btn sm" id="submit" onclick="submitPost()" disabled>发布</button>
+  </div>
+
+  <div class="publish-scope">
+    <label for="orgId">谁能看到</label>
+    <select id="orgId" aria-describedby="scopeStatus"><option value="">发到广场 · 所有人可见</option></select>
+    <div class="hint" id="scopeStatus" role="status"></div>
+    <button type="button" class="btn sm ghost" id="scopeRetry" onclick="loadOrgs()" hidden>重试加载组织</button>
+  </div>
+  <div class="publish-error" id="err" role="alert"></div>
+  <textarea class="big" id="content" aria-label="帖子正文" maxlength="5000" placeholder="一句话说清楚：要什么、在哪、什么时候。&#10;&#10;比如：出《数据结构》第三版，九成新，20 元，北区宿舍楼下自取。"></textarea>
+  <div class="guess" id="guess"></div>
+  <div class="hint" id="slots" style="padding:0 14px;min-height:18px;color:var(--sub)"></div>
+  <div class="hint" id="hints" style="padding:0 14px;color:var(--amber);line-height:1.7"></div>
+
+  <div class="divider"></div>
+
+  <div class="form">
+    <div class="field" style="margin-bottom:10px">
+      <label>归到哪一类</label>
+      <div class="boardrow" id="boards"></div>
+    </div>
+
+    <div class="more-toggle" onclick="toggleMore()" id="moreToggle">更多（截止时间、要几个人）</div>
+    <div class="more" id="more">
+      <div class="field">
+        <label>标题（默认取第一句，可以改）</label>
+        <input class="input" id="title" placeholder="不填就用第一句">
+      </div>
+      <div class="row">
+        <div class="field" style="flex:1;min-width:150px">
+          <label>截止时间</label>
+          <input class="input" id="deadline" type="datetime-local">
+        </div>
+        <div class="field" style="flex:1;min-width:120px">
+          <label>要几个人</label>
+          <input class="input" id="capacity" type="number" min="2" max="99" placeholder="不限">
+        </div>
+      </div>
+      <div class="field">
+        <label>配图（可选，最多三张，jpg / png / webp，5MB 以内）</label>
+        <input class="input" id="cover" type="file" accept="image/jpeg,image/png,image/webp"
+               onchange="uploadCover(this)" style="padding:8px">
+        <div id="coverPreview" class="row" style="gap:8px;margin-top:8px"></div>
+        <div class="hint" id="imgHint"></div>
+      </div>
+      <div class="field">
+        <label>细分标签（可选，如 textbook、card）</label>
+        <input class="input" id="category" placeholder="不填也行">
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+const BOARDS = [['lost', '失物'], ['trade', '二手'], ['team', '组队'], ['course', '问答'], ['news', '通知']];
+let board = '';
+/** 最多三张；第一张兼作封面（列表卡片只用一张图） */
+let imageUrls = [];
+const MAX_IMAGES = 3;
+
+/** 上传走 FormData，不能带 Content-Type，否则 boundary 会丢 */
+async function uploadCover(input) {
+  const f = input.files && input.files[0];
+  if (!f || uploading || submitting) return;
+  if (imageUrls.length >= MAX_IMAGES) {
+    toast('最多三张图');
+    input.value = '';
+    return;
+  }
+  const hint = document.getElementById('imgHint');
+  uploading = true;
+  input.disabled = true;
+  syncSubmit();
+  hint.textContent = '上传中…';
+
+  const fd = new FormData();
+  fd.append('file', f);
+  try {
+    const res = await fetch('/api/upload/image', {
+      method: 'POST',
+      headers: { 'Authorization': token() },
+      body: fd
+    });
+    const body = await res.json();
+    if (body.code !== 0) {
+      hint.innerHTML = `<span style="color:var(--red)">${esc(body.message)}</span>`;
+      return;
+    }
+    imageUrls.push(body.data.url);
+    hint.textContent = `已选 ${imageUrls.length}/${MAX_IMAGES} 张，第一张会当封面`;
+    renderPreviews();
+  } catch (e) {
+    hint.innerHTML = '<span style="color:var(--red)">上传失败，检查网络</span>';
+  } finally {
+    input.value = '';
+    input.disabled = false;
+    uploading = false;
+    syncSubmit();
+  }
+}
+
+function renderPreviews() {
+  const box = document.getElementById('coverPreview');
+  box.innerHTML = imageUrls.map((u, i) => `
+    <div style="position:relative">
+      <img src="${esc(u)}" alt="配图${i + 1}"
+        style="width:84px;height:84px;object-fit:cover;border-radius:8px;display:block">
+      <span onclick="removeImage(${i})" style="position:absolute;top:-6px;right:-6px;
+        background:var(--red);color:#fff;border-radius:50%;width:18px;height:18px;
+        font-size:12px;line-height:18px;text-align:center;cursor:pointer">×</span>
+    </div>`).join('');
+}
+
+function removeImage(i) {
+  imageUrls.splice(i, 1);
+  document.getElementById('imgHint').textContent =
+    imageUrls.length ? `已选 ${imageUrls.length}/${MAX_IMAGES} 张` : '';
+  renderPreviews();
+}
+
+const presetOrg = new URLSearchParams(location.search).get('org');
+const scopeSelect = document.getElementById('orgId');
+const scopeStatus = document.getElementById('scopeStatus');
+const scopeRetry = document.getElementById('scopeRetry');
+let scopeReady = false;
+let uploading = false;
+let submitting = false;
+
+function syncSubmit() {
+  const submit = document.getElementById('submit');
+  submit.disabled = !scopeReady || uploading || submitting;
+  submit.textContent = submitting ? '发布中…' : uploading ? '图片上传中…' : '发布';
+}
+
+function showScope() {
+  scopeStatus.textContent = scopeSelect.value
+    ? `仅「${scopeSelect.selectedOptions[0].textContent}」成员可见，不进广场。`
+    : '广场帖子对所有人可见。';
+}
+
+async function loadOrgs() {
+  scopeRetry.hidden = true;
+  scopeSelect.disabled = true;
+  scopeReady = presetOrg === null;
+  syncSubmit();
+  scopeStatus.textContent = presetOrg === null ? '广场帖子对所有人可见。正在加载可选组织…' : '正在确认圈内发布范围…';
+  try {
+    const list = await api('/api/orgs/mine');
+    const options = list.filter(o => o.myStatus === 1);
+    if (presetOrg !== null && !options.some(o => String(o.id) === presetOrg)) {
+      throw new Error('找不到这个组织，或你还不是成员');
+    }
+    scopeSelect.replaceChildren(new Option('发到广场 · 所有人可见', ''));
+    options.forEach(o => scopeSelect.add(new Option(o.name, o.id)));
+    if (presetOrg !== null) scopeSelect.value = presetOrg;
+    scopeSelect.disabled = false;
+    scopeReady = true;
+    showScope();
+  } catch (e) {
+    scopeRetry.hidden = false;
+    scopeStatus.textContent = presetOrg === null
+      ? '组织暂时没加载出来；现在只能发到广场。'
+      : `${e.message}。未确认发布范围，暂不能发布，也不会自动发到广场。`;
+  } finally {
+    syncSubmit();
+  }
+}
+
+scopeSelect.addEventListener('change', showScope);
+if (requireLogin()) loadOrgs();
+
+document.getElementById('boards').innerHTML = BOARDS.map(([v, n]) =>
+  `<div class="chip" data-v="${v}" onclick="pickBoard('${v}')">${n}</div>`).join('');
+
+function pickBoard(v) {
+  board = v;
+  document.querySelectorAll('#boards .chip').forEach(c =>
+    c.classList.toggle('on', c.dataset.v === v));
+}
+
+/** 前端先猜一个，让用户少点一次；猜错可以改 */
+function guessBoard(text) {
+  if (/丢|捡到|失物|校园卡|钥匙|钱包|雨伞|身份证/.test(text)) return 'lost';
+  if (/组队|缺人|一起|约|报名|球|开黑|搭子/.test(text)) return 'team';
+  if (/课|老师|考试|作业|绩点|选课|学分|论文/.test(text)) return 'course';
+  if (/通知|公告|发布|安排|提醒/.test(text)) return 'news';
+  return 'trade';
+}
+
+let timer = null;
+document.getElementById('content').addEventListener('input', e => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const text = e.target.value.trim();
+    const guessEl = document.getElementById('guess');
+    const slotsEl = document.getElementById('slots');
+    if (!text) { guessEl.textContent = ''; slotsEl.textContent = ''; return; }
+
+    const g = guessBoard(text);
+    if (!board) {
+      pickBoard(g);
+      guessEl.textContent = `已归到「${BOARDS.find(b => b[0] === g)[1]}」，不对可以改`;
+    }
+
+    // 后端规则引擎实时抽槽位，让用户看见「系统读懂了什么」
+    try {
+      const d = await api('/api/parse/preview', {
+        method: 'POST',
+        body: JSON.stringify({ title: '', content: text })
+      });
+      const chips = Object.entries(d.slots || {}).map(([k, v]) =>
+        k === 'price' ? `${v} 元` : (k === 'version' ? `第${v}版` : v));
+      slotsEl.textContent = chips.length ? '识别到：' + chips.join(' · ') : '';
+      renderHints(d.hints || []);
+    } catch (err) {
+      slotsEl.textContent = '';
+      renderHints([]);
+    }
+  }, 500);
+});
+
+/**
+ * P2 发布前提示：只提示，不拦。
+ * 误判一个正常帖子比放过一条广告更伤，所以这里只给建议，发不发由用户决定。
+ */
+function renderHints(hints) {
+  const box = document.getElementById('hints');
+  if (!box) return;
+  if (!hints.length) { box.innerHTML = ''; return; }
+  box.innerHTML = hints.map(h => `<div class="hintline">· ${esc(h.text)}</div>`).join('');
+}
+
+function toggleMore() {
+  const m = document.getElementById('more');
+  m.classList.toggle('open');
+  document.getElementById('moreToggle').textContent =
+    m.classList.contains('open') ? '收起' : '更多（截止时间、要几个人）';
+}
+
+function deriveTitle(text) {
+  const firstLine = text.split('\n')[0].trim();
+  const cut = firstLine.split(/[，。；！？,;!?]/)[0].trim();
+  return (cut || firstLine).slice(0, 40);
+}
+
+async function submitPost() {
+  const err = document.getElementById('err');
+  if (!scopeReady || uploading || submitting || !token()) return;
+  err.textContent = '';
+
+  const content = document.getElementById('content').value.trim();
+  if (!content) { err.textContent = '还没写内容'; return; }
+  if (!board) pickBoard(guessBoard(content));
+
+  const body = {
+    boardCode: board,
+    title: document.getElementById('title').value.trim() || deriveTitle(content),
+    content,
+    coverImage: imageUrls[0] || null,
+    images: imageUrls,
+    orgId: document.getElementById('orgId').value ? Number(document.getElementById('orgId').value) : null,
+    category: document.getElementById('category').value.trim() || null,
+    deadline: document.getElementById('deadline').value || null,
+    capacity: document.getElementById('capacity').value || null
+  };
+  if (!body.title) { err.textContent = '标题没生成出来，手动填一个'; return; }
+
+  submitting = true;
+  syncSubmit();
+  try {
+    const id = await api('/api/posts', { method: 'POST', body: JSON.stringify(body) });
+    location.href = `post.html?id=${id}&new=1`;
+  } catch (e) {
+    err.textContent = e.message;
+    submitting = false;
+    syncSubmit();
+  }
+}
+</script>
+</body>
+</html>

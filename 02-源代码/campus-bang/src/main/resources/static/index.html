@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app has-tab">
+  <div class="top" id="top"></div>
+  <div id="authbar"></div>
+
+  <header class="hero campus-board">
+    <div class="eyebrow">校园事务板</div>
+    <h2>同校的事，<br>找同校的人。</h2>
+    <p>找失物、出教材、约同学。事情办完了，记得回来标记已解决。</p>
+    <button type="button" class="btn sm" onclick="goPublish()">＋ 发一条</button>
+  </header>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="section" id="soonHead" style="display:none">
+    <h2>快到期</h2>
+    <a class="section-action" href="search.html?sort=deadline">查看截止时间 ›</a>
+  </div>
+  <div class="hscroll" id="soon" style="display:none"></div>
+
+  <div class="section">
+    <h2 id="feedTitle">最新的事</h2>
+    <button type="button" class="section-action" id="feedMode" aria-pressed="false" onclick="toggleFeed()">只看关注</button>
+  </div>
+  <div class="list" id="list"><div class="loading">正在加载…</div></div>
+</div>
+
+<button class="fab" onclick="goPublish()" aria-label="发一条">+</button>
+<div id="tab"></div>
+
+<script src="assets/app.js"></script>
+<script>
+let state = { board: '', feed: '', page: 1, size: 10, total: 0, items: [] };
+
+/** 只看关注：切到关注流，需要登录 */
+function toggleFeed() {
+  if (state.feed === 'following') {
+    state.feed = '';
+  } else {
+    if (!token()) { location.href = 'login.html?next=' + encodeURIComponent('index.html'); return; }
+    state.feed = 'following';
+  }
+  const mode = document.getElementById('feedMode');
+  mode.textContent = state.feed === 'following' ? '看全部' : '只看关注';
+  mode.setAttribute('aria-pressed', String(state.feed === 'following'));
+  document.getElementById('feedTitle').textContent =
+    state.feed === 'following' ? '我关注的人' : (state.board ? (BOARD_NAME[state.board] + '的事') : '最新的事');
+  reload();
+}
+
+document.getElementById('top').innerHTML = renderTop('index') + `
+  <a class="search" href="search.html" aria-label="找一找">
+    <span aria-hidden="true" style="color:var(--muted)">⌕</span>
+    <span style="color:var(--sub);font-size:14px">找教材、找队友、找丢失的东西</span>
+  </a>`;
+
+document.getElementById('tab').innerHTML = renderTab('index');
+document.getElementById('grid').innerHTML = GRID_ITEMS.map(([v, n, ico]) => `
+  <button type="button" class="cell" data-v="${v}" aria-pressed="${v === ''}" onclick="pickBoard('${v}')">
+    <span class="ico" aria-hidden="true">${ico}</span>
+    <span class="nm">${n}</span>
+  </button>`).join('');
+
+
+if (!token()) {
+  document.getElementById('authbar').innerHTML =
+    `<div class="authbar"><span>随便看看，登录后可以发帖和回复</span><a href="login.html">去登录</a></div>`;
+}
+
+function pickBoard(v) {
+  state.board = v;
+  document.querySelectorAll('.grid .cell').forEach(c => {
+    c.setAttribute('aria-pressed', String(c.dataset.v === v));
+  });
+  document.getElementById('feedTitle').textContent = state.feed === 'following' ? '我关注的人' :
+    v ? (BOARD_NAME[v] + '的事') : '最新的事';
+  reload();
+  document.getElementById('feedTitle').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+}
+
+function clearFilter() { pickBoard(''); }
+
+function goPublish() {
+  if (!token()) { location.href = 'login.html?next=' + encodeURIComponent('publish.html'); return; }
+  location.href = 'publish.html';
+}
+
+async function loadSoon() {
+  // 首页只取一页，按截止时间在前端排；数据量小，够用
+  const d = await api('/api/posts?status=1&sort=deadline&page=1&size=8');
+  const soon = d.list
+    .filter(p => p.deadline)
+    .sort((a, b) => new Date(a.deadline) - new Date(b.deadline))
+    .slice(0, 8);
+
+  if (!soon.length) return;
+  document.getElementById('soonHead').style.display = '';
+  document.getElementById('soon').style.display = '';
+  document.getElementById('soon').innerHTML = soon.map(p => `
+    <div class="mini" onclick="location.href='post.html?id=${p.id}'">
+      <div class="t">${esc(p.title)}</div>
+      <div class="d">${fmtDeadline(p.deadline)} 截止</div>
+    </div>`).join('');
+}
+
+async function load(append) {
+  const q = new URLSearchParams({ page: state.page, size: state.size });
+  if (state.board) q.set('board', state.board);
+  if (state.feed) q.set('feed', state.feed);
+  const d = await api('/api/posts?' + q.toString());
+  state.total = d.total;
+  state.items = append ? state.items.concat(d.list) : d.list;
+  render();
+}
+
+function render() {
+  const box = document.getElementById('list');
+  if (!state.items.length) {
+    box.innerHTML = emptyBox('这里还什么都没有', '发一条，让同校的人看到');
+    return;
+  }
+  // 商业位：每 8 条插 1 条，且只在有启用素材时才插
+  const cards = state.items.map((p, i) => {
+    const html = postCard(p);
+    return (feedAd && (i + 1) % 8 === 0) ? html + adCard(feedAd) : html;
+  }).join('');
+  box.innerHTML = cards +
+    (state.items.length < state.total
+      ? `<div class="loading" id="more">正在加载更多…</div>`
+      : `<div class="loading">没有更多了</div>`);
+}
+
+/**
+ * 商业位初始化。三个位置各取一次；没有启用素材时返回 null，
+ * 页面完全不渲染 —— 不留空盒子，也不假装有内容。
+ */
+let feedAd = null;
+async function initAds() {
+  const [feed, mobile, side] = await Promise.all([
+    loadAd('feed'), loadAd('mobile'), loadAd('sidebar')
+  ]);
+  if (feed) {
+    feedAd = feed;
+    adImpression(feed);
+    render();
+  }
+  if (mobile) {
+    adImpression(mobile);
+    document.body.insertAdjacentHTML('beforeend', adMobileBar(mobile));
+  }
+  if (side) {
+    adImpression(side);
+    document.body.insertAdjacentHTML('beforeend', adSidebar(side));
+  }
+}
+
+function reload() {
+  state.page = 1; state.items = [];
+  load(false).catch(e => {
+    document.getElementById('list').innerHTML = emptyBox('没加载出来', e.message);
+  });
+}
+
+window.addEventListener('scroll', () => {
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 300;
+  if (!nearBottom || state.items.length >= state.total || window._loading) return;
+  window._loading = true;
+  state.page += 1;
+  load(true).catch(() => {}).finally(() => { window._loading = false; });
+});
+
+reload();
+loadSoon().catch(() => {});
+initAds().catch(() => {});
+</script>
+</body>
+</html>

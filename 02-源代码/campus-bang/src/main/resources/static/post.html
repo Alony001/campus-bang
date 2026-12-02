@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>详情 · 校园帮</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app">
+  <div class="navbar">
+    <div class="back" onclick="history.length > 1 ? history.back() : location.href='index.html'">←</div>
+    <div class="title">详情</div>
+    <div class="act" id="navAct"></div>
+  </div>
+  <div class="detail" id="detail"><div class="loading">正在加载…</div></div>
+</div>
+
+<div class="stickybar" id="bar" style="display:none">
+  <div class="inner">
+    <textarea class="small" id="cmt-input" rows="1"></textarea>
+    <button class="btn" id="send" onclick="sendComment()">发送</button>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+const postId = new URLSearchParams(location.search).get('id');
+let post = null;
+let comments = [];
+let replyTo = null;
+let favorited = false;
+let joins = [];
+let similar = [];
+
+async function load() {
+  if (!postId) { document.getElementById('detail').innerHTML = emptyBox('链接不对', '回广场看看'); return; }
+  try {
+    post = await api('/api/posts/' + postId);
+    comments = await api(`/api/posts/${postId}/comments`);
+    if (token()) {
+      // 收藏状态拿不到不影响正文，失败就当未收藏
+      favorited = await api('/api/posts/' + postId + '/favorite').catch(() => false);
+    }
+    // 报名名单是公开的；相似帖也公开，两个请求都不该挡住正文
+    joins = await api(`/api/posts/${postId}/joins`).catch(() => []);
+    similar = await api(`/api/posts/${postId}/similar?limit=4`).catch(() => []);
+    render();
+    loadDetailAd();
+
+    if (new URLSearchParams(location.search).get('new') === '1') {
+      toast(`发布成功 · ${boardLabel(post.boardCode)}`);
+      history.replaceState(null, '', `post.html?id=${postId}`);
+    }
+  } catch (e) {
+    document.getElementById('detail').innerHTML = emptyBox('打不开这条', e.message);
+  }
+}
+
+/** 详情页底部横幅：只有管理员开启了素材才出现 */
+async function loadDetailAd() {
+  const ad = await loadAd('detail');
+  if (!ad) return;
+  adImpression(ad);
+  document.getElementById('detail').insertAdjacentHTML('beforeend', adBanner(ad));
+}
+
+function isMine() {
+  const u = currentUser();
+  return u && post && u.userId === post.userId;
+}
+
+function actions() {
+  if (!isMine() || post.status !== 1) return '';
+  return `
+    <div class="row" style="margin:16px 0 0">
+      ${post.boardCode !== 'news' ? '<button class="btn" onclick="changeStatus(2)">标记已解决</button>' : ''}
+      <details class="post-secondary">
+        <summary>更多操作</summary>
+        <div class="row">
+          <button class="btn ghost" onclick="changeStatus(3)">取消这件事</button>
+          <button class="btn ghost" style="color:var(--red)" onclick="removePost()">删掉</button>
+        </div>
+      </details>
+    </div>`;
+}
+
+/** 不是作者才显示「联系他」——自己的帖子不需要联系自己 */
+function contactBtn() {
+  if (!post || isMine()) return '';
+  return `
+    <div class="row" style="margin:16px 0 0">
+      <button class="btn" onclick="contact()">联系他</button>
+      <button class="btn ghost" id="favBtn" onclick="toggleFav()">${favorited ? '已收藏' : '收藏'}</button>
+      <span class="hint" style="align-self:center">只有你们两个人能看到聊天</span>
+    </div>`;
+}
+
+/** 作者本人也能收藏，只是不显示「联系他」 */
+function favRow() {
+  if (!post || !isMine() || !token()) return '';
+  return `<div class="row" style="margin:12px 0 0">
+    <button class="btn ghost" id="favBtn" onclick="toggleFav()">${favorited ? '已收藏' : '收藏'}</button>
+  </div>`;
+}
+
+/** 不是自己的内容才给举报入口；自己的直接删就行 */
+function reportRow() {
+  if (!post || isMine()) return '';
+  return `<div class="row" style="margin:10px 0 0">
+    <span class="hint link-danger" onclick="openReport('post', ${post.id})">举报这条</span>
+  </div>`;
+}
+
+/* ---------------- 组队报名 ---------------- */
+
+function myJoin() {
+  const u = currentUser();
+  return u ? joins.find(j => j.userId === u.userId) : null;
+}
+
+function joinBox() {
+  if (!post || post.boardCode !== 'team' || !post.capacity) return '';
+  const joined = post.joinedCount || 0;
+  const full = joined >= post.capacity;
+  const me = myJoin();
+  const names = joins.length
+    ? joins.map(j => `<span class="tag">${esc(j.nickName || '同学')}</span>`).join('')
+    : '<span class="hint">还没人报名</span>';
+
+  let action = '';
+  if (isMine()) {
+    action = `<span class="hint">你发起的组队，已报 ${joined}/${post.capacity}</span>`;
+  } else if (post.status !== 1) {
+    action = `<span class="hint">已经定了，不能再报名</span>`;
+  } else if (me) {
+    action = `<button class="btn ghost" onclick="leaveGroup()">取消报名</button>`;
+  } else if (full) {
+    action = `<span class="hint">名额满了</span>`;
+  } else {
+    action = `<button class="btn" onclick="joinGroup()">我要报名</button>`;
+  }
+
+  return `<div class="panel" style="margin:14px 0 0">
+    <h2>报名 · ${joined}/${post.capacity}</h2>
+    <div class="row" style="gap:6px">${names}</div>
+    <div class="row" style="margin-top:10px">${action}</div>
+  </div>`;
+}
+
+async function joinGroup() {
+  if (!token()) {
+    location.href = 'login.html?next=' + encodeURIComponent('post.html?id=' + postId);
+    return;
+  }
+  try {
+    const r = await api('/api/posts/' + postId + '/join', { method: 'POST' });
+    toast(r.closed ? '报名成功，人数满了，这件事自动关闭' : `报名成功（${r.joinedCount}/${r.capacity}）`);
+    await load();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function leaveGroup() {
+  if (!confirm('取消报名？')) return;
+  try {
+    await api('/api/posts/' + postId + '/join', { method: 'DELETE' });
+    toast('已取消报名');
+    await load();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------------- 相似帖（P4） ---------------- */
+
+function similarBox() {
+  if (!similar.length) return '';
+  return `<div class="sec-title">可能相关</div>
+    ${similar.map(p => `
+      <div class="todo" onclick="location.href='post.html?id=${p.id}'">
+        <span class="t">${esc(p.title)}</span>
+        <span class="w">${esc(p.nickName || '')}</span>
+      </div>`).join('')}`;
+}
+
+async function toggleFav() {
+  if (!token()) {
+    location.href = 'login.html?next=' + encodeURIComponent('post.html?id=' + postId);
+    return;
+  }
+  try {
+    const r = await api('/api/posts/' + postId + '/favorite', { method: 'POST' });
+    favorited = r.favorited;
+    const btn = document.getElementById('favBtn');
+    if (btn) btn.textContent = favorited ? '已收藏' : '收藏';
+    toast(favorited ? '已收藏，在「我的事务」里能找到' : '已取消收藏');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function contact() {
+  if (!token()) {
+    location.href = 'login.html?next=' + encodeURIComponent('post.html?id=' + postId);
+    return;
+  }
+  try {
+    const id = await api('/api/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ postId: post.id, targetUserId: post.userId })
+    });
+    location.href = `chat.html?id=${id}&peer=${encodeURIComponent(post.nickName || '同学')}`;
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/** 把 parsed_tags 的 JSON 变成人看的短标签 */
+function slotChips(json) {
+  let o = {};
+  try { o = JSON.parse(json || '{}'); } catch (e) { /* 解析不了就当没有 */ }
+  const out = [];
+  for (const [k, v] of Object.entries(o)) {
+    if (k === 'price') out.push(`${v} 元`);
+    else if (k === 'version') out.push(`第${v}版`);
+    else out.push(String(v));
+  }
+  return out;
+}
+
+function commentThreads(list) {
+  const byId = new Map(list.map(c => [c.id, c]));
+  const children = new Map();
+  for (const c of list) {
+    if (!c.parentId || !byId.has(c.parentId)) continue;
+    if (!children.has(c.parentId)) children.set(c.parentId, []);
+    children.get(c.parentId).push(c);
+  }
+  const visited = new Set();
+  const threads = [];
+  function append(root) {
+    if (visited.has(root.id)) return;
+    visited.add(root.id);
+    const replies = [];
+    const stack = (children.get(root.id) || []).slice().reverse();
+    while (stack.length) {
+      const c = stack.pop();
+      if (visited.has(c.id)) continue;
+      visited.add(c.id);
+      replies.push(c);
+      const nested = children.get(c.id) || [];
+      for (let i = nested.length - 1; i >= 0; i--) stack.push(nested[i]);
+    }
+    threads.push({ root, replies });
+  }
+  for (const c of list) {
+    if (!c.parentId || !byId.has(c.parentId)) append(c);
+  }
+  // 循环引用也保留显示；已访问集合保证每条评论只出现一次。
+  for (const c of list) append(c);
+  return threads;
+}
+
+/** 配图：一张铺满，多张排成宫格。最多三张（服务端也限制） */
+function gallery(p) {
+  const imgs = (p.images && p.images.length) ? p.images : (p.coverImage ? [p.coverImage] : []);
+  if (!imgs.length) return '';
+  if (imgs.length === 1) {
+    return `<img class="post-cover" src="${esc(imgs[0])}" alt="配图">`;
+  }
+  return `<div class="gallery">${imgs.map((u, i) =>
+    `<img src="${esc(u)}" alt="配图${i + 1}">`).join('')}</div>`;
+}
+
+function render() {
+  const p = post;
+  const kv = [];
+  if (p.deadline) kv.push(`<span>截止 <b>${fmtDeadline(p.deadline)}</b></span>`);
+  if (p.capacity) kv.push(`<span>要 <b>${p.capacity}</b> 人，已报 <b>${p.joinedCount || 0}</b></span>`);
+  kv.push(`<span>${p.viewCount || 0} 次看</span>`);
+
+  const threads = commentThreads(comments);
+  const cmtHtml = threads.length ? threads.map(({ root: c, replies }) => `
+    <div class="cmt">
+      <div class="avatar">${esc(initial(c.nickName))}</div>
+      <div class="cbody">
+        <div class="cmeta"><span>${esc(c.nickName || '同学')}</span><span>${fmtTime(c.createTime)}</span></div>
+        <div class="ctext">${esc(c.content)}</div>
+        <div class="cmt-acts">
+          <span data-comment-action="reply" data-comment-id="${esc(c.id)}">回复</span>
+          ${mine(c) ? `<span data-comment-action="edit" data-comment-id="${esc(c.id)}">改</span><span data-comment-action="delete" data-comment-id="${esc(c.id)}">删</span>`
+            : `<span class="link-danger" data-comment-action="report" data-comment-id="${esc(c.id)}">举报</span>`}
+        </div>
+        ${replies.map(ch => `
+          <div class="cmt child">
+            <div class="avatar">${esc(initial(ch.nickName))}</div>
+            <div class="cbody">
+              <div class="cmeta"><span>${esc(ch.nickName || '同学')}</span><span>${fmtTime(ch.createTime)}</span></div>
+              <div class="ctext">${esc(ch.content)}</div>
+              <div class="cmt-acts">
+                <span data-comment-action="reply" data-comment-id="${esc(ch.id)}">回复</span>
+                ${mine(ch) ? `<span data-comment-action="edit" data-comment-id="${esc(ch.id)}">改</span><span data-comment-action="delete" data-comment-id="${esc(ch.id)}">删</span>`
+                  : `<span class="link-danger" data-comment-action="report" data-comment-id="${esc(ch.id)}">举报</span>`}
+              </div>
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>`).join('') : `<div class="hint" style="padding:14px 0">还没有人回复</div>`;
+
+  document.getElementById('detail').innerHTML = `
+    <div class="head" style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      <span class="tag">${esc(boardLabel(p.boardCode))}</span>
+      <span class="badge ${STATUS_CLASS[p.status]}">${STATUS_TEXT[p.status]}</span>
+      ${p.category ? `<span class="tag">${esc(p.category)}</span>` : ''}
+      ${p.orgId ? `<span class="tag" onclick="location.href='org.html?id=${p.orgId}'"
+        style="cursor:pointer">圈内 · 只看成员</span>` : ''}
+    </div>
+    <h2>${esc(p.title)}</h2>
+    <div class="author" onclick="location.href='user.html?id=${p.userId}'" style="cursor:pointer">
+      <div class="avatar">${esc(initial(p.nickName))}</div>
+      <div>
+        <div class="name">${esc(p.nickName || '同学')}${isMine() ? '（我）' : ''}</div>
+        <div class="sub">${fmtTime(p.createTime)} 发的</div>
+      </div>
+    </div>
+    <div class="body">${esc(p.content)}</div>
+    ${gallery(p)}
+    ${slotChips(p.parsedTags).length ? `
+      <div class="row" style="gap:6px;margin:4px 0 10px">
+        ${slotChips(p.parsedTags).map(c => `<span class="tag">${esc(c)}</span>`).join('')}
+        <span class="hint" style="align-self:center">自动识别，可能有误</span>
+      </div>` : ''}
+    <div class="kv">${kv.join('')}</div>
+    ${actions()}${contactBtn()}${favRow()}${reportRow()}
+    ${joinBox()}
+
+    <div class="sec-title">回复 ${comments.length ? '· ' + comments.length : ''}</div>
+    ${cmtHtml}
+    ${similarBox()}`;
+
+  // 底部输入条
+  const bar = document.getElementById('bar');
+  bar.style.display = '';
+  const input = document.getElementById('cmt-input');
+  const send = document.getElementById('send');
+  if (token()) {
+    input.disabled = false;
+    input.placeholder = replyTo ? `回复 ${replyTo.nick}…` : '说点什么…';
+    send.disabled = false;
+  } else {
+    input.disabled = true;
+    input.placeholder = '登录后可以回复';
+    send.disabled = true;
+  }
+}
+
+function mine(c) {
+  const u = currentUser();
+  return u && c.userId === u.userId;
+}
+
+function startReply(id) {
+  if (!token()) { location.href = 'login.html?next=' + encodeURIComponent('post.html?id=' + postId); return; }
+  const c = comments.find(x => x.id === id);
+  if (!c) return;
+  const nick = c.nickName || '同学';
+  replyTo = { id, nick };
+  const input = document.getElementById('cmt-input');
+  input.placeholder = `回复 ${nick}…`;
+  input.focus();
+}
+
+async function sendComment() {
+  const el = document.getElementById('cmt-input');
+  const content = el.value.trim();
+  if (!content) { toast('说点什么吧'); return; }
+  try {
+    await api(`/api/posts/${postId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ content, parentId: replyTo ? replyTo.id : null })
+    });
+    el.value = '';
+    replyTo = null;
+    toast('发出去了');
+    await load();
+  } catch (e) { toast(e.message); }
+}
+
+async function editComment(id) {
+  const c = comments.find(x => x.id === id);
+  const v = prompt('改一下：', c.content);
+  if (v == null || !v.trim()) return;
+  try {
+    await api(`/api/posts/${postId}/comments/${id}`, {
+      method: 'PUT', body: JSON.stringify({ content: v.trim() })
+    });
+    toast('改好了');
+    await load();
+  } catch (e) { toast(e.message); }
+}
+
+async function delComment(id) {
+  if (!confirm('删掉这条回复？')) return;
+  try {
+    await api(`/api/posts/${postId}/comments/${id}`, { method: 'DELETE' });
+    toast('删掉了');
+    await load();
+  } catch (e) { toast(e.message); }
+}
+
+async function changeStatus(target) {
+  const word = target === 2 ? '已解决' : '取消';
+  if (!confirm(`确定标记为「${word}」？标记后不能改回来。`)) return;
+  try {
+    await api(`/api/posts/${postId}/status?target=${target}`, { method: 'PUT' });
+    toast('已标记为' + word);
+    await load();
+  } catch (e) { toast(e.message); }
+}
+
+async function removePost() {
+  if (!confirm('删掉这条？删了就找不回来了。')) return;
+  try {
+    await api('/api/posts/' + postId, { method: 'DELETE' });
+    toast('删掉了');
+    setTimeout(() => location.href = 'index.html', 600);
+  } catch (e) { toast(e.message); }
+}
+
+const detail = document.getElementById('detail');
+detail.addEventListener('click', event => {
+  const el = event.target.closest('[data-comment-action]');
+  if (!el || !detail.contains(el)) return;
+  const c = comments.find(x => String(x.id) === el.dataset.commentId);
+  if (!c) return;
+  if (el.dataset.commentAction === 'reply') startReply(c.id);
+  else if (el.dataset.commentAction === 'edit') editComment(c.id);
+  else if (el.dataset.commentAction === 'delete') delComment(c.id);
+  else if (el.dataset.commentAction === 'report') openReport('comment', c.id);
+});
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>校园帮 · 界面原型</title>
+<style>
+:root{
+  --bg:#f4f7f7; --card:#fff; --text:#1b2b33; --sub:#61727c; --line:#e4e9ea;
+  --accent:#0f766e; --accent-soft:#e3f3f0; --amber:#b45309; --amber-soft:#fdf1e3;
+  --gray:#6b7280; --gray-soft:#eef0f1; --radius:12px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.6 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;}
+.app{max-width:640px;margin:0 auto;min-height:100vh;background:var(--bg);position:relative;padding-bottom:80px}
+.top{position:sticky;top:0;z-index:20;background:rgba(244,247,247,.94);backdrop-filter:blur(8px);
+  padding:12px 14px 8px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.brand h1{font-size:17px;font-weight:700;margin:0;letter-spacing:.5px}
+.brand .acts{display:flex;gap:14px;font-size:13px;color:var(--sub)}
+.brand .acts span{cursor:pointer}
+.searchrow{display:flex;gap:8px;align-items:center}
+.search{flex:1;display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);
+  border-radius:10px;padding:9px 12px}
+.search input{flex:1;border:0;outline:0;font:inherit;background:transparent;color:var(--text)}
+.search input::placeholder{color:#9aa8ae}
+.funnel{width:38px;height:38px;border:1px solid var(--line);border-radius:10px;background:var(--card);
+  display:grid;place-items:center;cursor:pointer;color:var(--sub);font-size:15px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;padding:6px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);
+  font-size:13px;color:var(--sub);cursor:pointer;white-space:nowrap}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.filters{display:none;gap:8px;padding:10px 0 4px;flex-wrap:wrap}
+.filters.open{display:flex}
+.filters label{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:5px;
+  background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer}
+.list{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;cursor:pointer}
+.card:active{transform:scale(.995)}
+.card .head{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.badge{font-size:11px;padding:2px 8px;border-radius:6px;font-weight:600}
+.b-live{background:var(--accent-soft);color:var(--accent)}
+.b-done{background:var(--gray-soft);color:var(--gray)}
+.b-exp{background:var(--amber-soft);color:var(--amber)}
+.tag{font-size:11px;color:var(--sub);background:var(--gray-soft);padding:2px 8px;border-radius:6px}
+.card h3{font-size:15px;margin:0 0 6px;font-weight:600;line-height:1.45}
+.card p{margin:0 0 10px;color:var(--sub);font-size:13.5px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{display:flex;justify-content:space-between;color:#93a1a8;font-size:12px}
+.fab{position:fixed;right:calc(50% - 320px + 16px);bottom:26px;width:52px;height:52px;border-radius:50%;
+  background:var(--accent);color:#fff;border:0;font-size:26px;line-height:1;cursor:pointer;
+  box-shadow:0 6px 18px rgba(15,118,110,.32);z-index:30}
+@media(max-width:680px){.fab{right:16px}}
+.view{display:none}.view.on{display:block}
+.detail{padding:16px 14px 100px}
+.dhead{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.detail h2{font-size:19px;margin:0 0 12px;line-height:1.4}
+.author{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--accent-soft);color:var(--accent);
+  display:grid;place-items:center;font-size:14px;font-weight:600;flex:0 0 auto}
+.author .n{font-size:14px;font-weight:600}
+.author .d{font-size:12px;color:var(--sub)}
+.body{padding:14px 0;white-space:pre-wrap;font-size:15px}
+.ops{display:flex;gap:18px;color:var(--sub);font-size:13px;padding:10px 0;border-top:1px solid var(--line)}
+.sect-title{font-size:13px;color:var(--sub);margin:14px 0 8px;font-weight:600}
+.cmt{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.cmt .c{flex:1}
+.cmt .c b{font-size:13px;font-weight:600}
+.cmt .c p{margin:2px 0 0;font-size:14px;color:var(--text)}
+.cmt.reply{margin-left:46px}
+.bottombar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);
+  padding:10px 14px;display:flex;gap:10px;max-width:640px;margin:0 auto;z-index:25}
+.btn{flex:1;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--card);
+  font:inherit;font-weight:600;cursor:pointer;color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{flex:0 0 auto;padding:11px 16px;color:var(--sub);font-weight:400}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.banner{margin:12px 14px 0;padding:10px 12px;border-radius:10px;font-size:13px;display:flex;gap:8px;align-items:center}
+.banner.done{background:var(--gray-soft);color:var(--gray)}
+.compose{padding:16px 14px 100px}
+.compose textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:var(--radius);
+  padding:14px;font:inherit;resize:vertical;outline:0;background:var(--card)}
+.compose textarea:focus{border-color:var(--accent)}
+.hint{font-size:12.5px;color:#93a1a8;margin:8px 0 0}
+.suggest{display:none;margin-top:10px;background:var(--accent-soft);border-radius:10px;padding:10px 12px;
+  font-size:13px;color:var(--accent)}
+.suggest.on{display:block}
+.more{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.more summary{cursor:pointer;color:var(--sub);font-size:13.5px}
+.more .row{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}
+.more select,.more input{font:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--line);
+  border-radius:8px;background:var(--card);outline:0}
+.inbox{padding:12px 14px}
+.conv{display:flex;gap:12px;padding:14px;background:var(--card);border:1px solid var(--line);
+  border-radius:var(--radius);margin-bottom:10px;cursor:pointer}
+.conv .t{flex:1;min-width:0}
+.conv .t .n{font-size:14px;font-weight:600;display:flex;justify-content:space-between}
+.conv .t .n span{font-size:12px;color:#93a1a8;font-weight:400}
+.conv .t p{margin:4px 0 0;font-size:13.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:50%;background:#e0483f;margin-top:8px}
+.empty{text-align:center;padding:60px 24px;color:var(--sub)}
+.empty .big{font-size:15px;color:var(--text);margin-bottom:6px}
+.demo{position:fixed;left:12px;bottom:12px;background:rgba(27,43,51,.82);color:#fff;font-size:11.5px;
+  padding:5px 10px;border-radius:8px;z-index:40}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 首页 -->
+  <section class="view on" id="v-list">
+    <div class="top">
+      <div class="brand">
+        <h1>校园帮</h1>
+        <div class="acts"><span onclick="go('inbox')">收件箱</span><span onclick="go('mine')">我的发布</span></div>
+      </div>
+      <div class="searchrow">
+        <div class="search">
+          <span style="color:#9aa8ae">⌕</span>
+          <input id="kw" placeholder="找教材、找队友、找丢失的东西">
+        </div>
+        <div class="funnel" onclick="toggleFilters()">☰</div>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="filters" id="filters">
+        <label><input type="checkbox"> 只看还在的</label>
+        <label><input type="checkbox"> 只看今天</label>
+        <label><input type="checkbox"> 最新优先</label>
+      </div>
+    </div>
+    <div class="list" id="cards"></div>
+    <button class="fab" onclick="go('compose')">＋</button>
+  </section>
+
+  <!-- 详情 -->
+  <section class="view" id="v-detail">
+    <div class="top">
+      <div class="brand"><h1 style="font-size:15px" onclick="go('list')">‹ 返回</h1>
+        <div class="acts"><span onclick="go('inbox')">收件箱</span></div></div>
+    </div>
+    <div id="detail-banner"></div>
+    <div class="detail" id="detail-body"></div>
+    <div class="bottombar" id="detail-bar"></div>
+  </section>
+
+  <!-- 发帖 -->
+  <section class="view" id="v-compose">
+    <div class="top">
+      <div class="brand"><h1 style="font-size:15px" onclick="go('list')">‹ 返回</h1><h1>发一条</h1>
+        <div class="acts"></div></div>
+    </div>
+    <div class="compose">
+      <textarea id="ta" placeholder="想做什么？直接写，比如：出本数据结构第三版，九成新，20"></textarea>
+      <p class="hint">会自动帮你分类，发完能改。</p>
+      <div class="suggest" id="suggest"></div>
+      <details class="more">
+        <summary>更多（分类、截止时间、人数、加图）</summary>
+        <div class="row">
+          <select><option>自动判断</option><option>失物招领</option><option>二手转让</option>
+            <option>组队搭子</option><option>课程互助</option></select>
+          <input type="datetime-local">
+        </div>
+      </details>
+      <div style="margin-top:18px;display:flex;gap:10px">
+        <button class="btn primary" id="pub" onclick="publish()">发出去</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 收件箱 -->
+  <section class="view" id="v-inbox">
+    <div class="top">
+      <div class="brand"><h1 style="font-size:15px" onclick="go('list')">‹ 返回</h1><h1>收件箱</h1>
+        <div class="acts"><span>全部已读</span></div></div>
+    </div>
+    <div class="inbox">
+      <div class="conv" onclick="go('detail',1)">
+        <div class="avatar">乙</div>
+        <div class="t"><div class="n">陈小乙 <span>11:20</span></div>
+          <p>在的，第三版，今晚七点北区宿舍楼下可以吗？</p></div>
+        <div class="dot"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 我的发布 -->
+  <section class="view" id="v-mine">
+    <div class="top">
+      <div class="brand"><h1 style="font-size:15px" onclick="go('list')">‹ 返回</h1><h1>我的发布</h1>
+        <div class="acts"></div></div>
+      <div class="chips">
+        <div class="chip on">还在 1</div><div class="chip">已解决 1</div><div class="chip">过期了 0</div>
+      </div>
+    </div>
+    <div class="list" id="mine-cards"></div>
+  </section>
+
+</div>
+<div class="demo">演示数据 · 原型仅用于验证交互</div>
+
+<script>
+const POSTS = [
+  {id:1,status:'live',cat:'二手',title:'出《数据结构》第三版',
+   text:'九成新，有少量铅笔笔记，20 元，北区宿舍楼下自取。',user:'林小甲',dept:'计算机学院 2023',
+   time:'2 小时前',views:128,cmts:2},
+  {id:2,status:'done',cat:'二手',title:'出《数据结构》第三版',
+   text:'已出，感谢。',user:'林小甲',dept:'计算机学院 2023',time:'3 天前',views:96,cmts:1},
+  {id:3,status:'live',cat:'失物',title:'捡到一张校园卡，姓名最后一个字是「婷」',
+   text:'今天中午在图书馆三楼自习区捡到，已交到图书馆一楼服务台。',user:'周小丙',
+   dept:'外国语学院 2024',time:'5 小时前',views:210,cmts:1},
+  {id:4,status:'live',cat:'组队',title:'周三晚羽毛球，缺两人',
+   text:'体育馆 3 号场，19:00-21:00，水平随意，AA 场地费。',user:'陈小乙',
+   dept:'计算机学院 2025',time:'昨天',views:88,cmts:0},
+  {id:5,status:'live',cat:'问答',title:'计算机网络期末给分怎么样',
+   text:'听说张老师的课平时分占比高，有上过的同学说说吗。',user:'陈小乙',
+   dept:'计算机学院 2025',time:'今天 08:05',views:143,cmts:0},
+  {id:6,status:'exp',cat:'资讯',title:'期末考试安排已发布',
+   text:'请到教务处网站查看，本文仅作提醒。',user:'管理员',dept:'平台',time:'今天 09:00',views:320,cmts:0}
+];
+const BADGE = {live:['b-live','还在'],done:['b-done','已解决'],exp:['b-exp','过期了']};
+const CATS = ['全部','失物','二手','组队','问答'];
+let curCat = '全部', curId = 1;
+
+function badge(s){const b=BADGE[s];return `<span class="badge ${b[0]}">${b[1]}</span>`}
+
+function renderChips(){
+  document.getElementById('chips').innerHTML = CATS.map(c=>
+    `<div class="chip ${c===curCat?'on':''}" onclick="pick('${c}')">${c}</div>`).join('');
+}
+function pick(c){curCat=c;renderChips();renderCards()}
+
+function renderCards(){
+  const kw = (document.getElementById('kw').value||'').trim();
+  const list = POSTS.filter(p=>
+    (curCat==='全部'||p.cat===curCat) && (!kw||p.title.includes(kw)||p.text.includes(kw)));
+  const box = document.getElementById('cards');
+  if(!list.length){
+    box.innerHTML = `<div class="empty"><div class="big">这里还没有人发</div>
+      <div>要不要发第一条？</div></div>`;
+    return;
+  }
+  box.innerHTML = list.map(p=>`
+    <div class="card" onclick="go('detail',${p.id})">
+      <div class="head">${badge(p.status)}<span class="tag">${p.cat}</span></div>
+      <h3>${p.title}</h3><p>${p.text}</p>
+      <div class="meta"><span>${p.user} · ${p.time}</span><span>${p.views} 浏览 · ${p.cmts} 评论</span></div>
+    </div>`).join('');
+}
+
+function renderDetail(){
+  const p = POSTS.find(x=>x.id===curId) || POSTS[0];
+  document.getElementById('detail-banner').innerHTML =
+    p.status==='done' ? `<div class="banner done">这件事已经解决了</div>` : '';
+  document.getElementById('detail-body').innerHTML = `
+    <div class="dhead">${badge(p.status)}<span class="tag">${p.cat}</span></div>
+    <h2>${p.title}</h2>
+    <div class="author"><div class="avatar">${p.user[0]}</div>
+      <div><div class="n">${p.user}</div><div class="d">${p.dept} · ${p.time}</div></div></div>
+    <div class="body">${p.text}</div>
+    <div class="ops"><span>☆ 收藏</span><span>${p.views} 浏览</span><span>${p.cmts} 评论</span></div>
+    <div class="sect-title">${p.cmts} 条评论</div>
+    ${p.id===1?`
+      <div class="cmt"><div class="avatar">乙</div><div class="c"><b>陈小乙</b><p>请问是第三版吗？</p></div></div>
+      <div class="cmt reply"><div class="avatar">甲</div><div class="c"><b>林小甲</b><p>对，第三版，机械工业出版社那本。</p></div></div>`
+      :`<div class="empty" style="padding:24px 0">还没有人说话</div>`}
+  `;
+  document.getElementById('detail-bar').innerHTML =
+    p.status==='done'
+      ? `<button class="btn ghost" onclick="go('list')">返回</button>
+         <button class="btn" disabled>已解决</button>`
+      : `<button class="btn ghost" onclick="go('list')">返回</button>
+         <button class="btn primary" onclick="go('inbox')">联系 TA</button>`;
+}
+
+function renderMine(){
+  const mine = POSTS.filter(p=>p.user==='林小甲');
+  document.getElementById('mine-cards').innerHTML = mine.map(p=>`
+    <div class="card" onclick="go('detail',${p.id})">
+      <div class="head">${badge(p.status)}<span class="tag">${p.cat}</span></div>
+      <h3>${p.title}</h3><p>${p.text}</p>
+      <div class="meta"><span>${p.time}</span><span>编辑 · 标记已解决 · 删掉</span></div>
+    </div>`).join('');
+}
+
+function go(v, id){
+  if(id) curId = id;
+  document.querySelectorAll('.view').forEach(e=>e.classList.remove('on'));
+  const el = document.getElementById('v-'+v); if(el) el.classList.add('on');
+  if(v==='detail') renderDetail();
+  if(v==='mine') renderMine();
+  if(v==='list') renderCards();
+  window.scrollTo(0,0);
+}
+
+function toggleFilters(){document.getElementById('filters').classList.toggle('open')}
+
+let timer=null;
+document.getElementById('kw').addEventListener('input',()=>{
+  clearTimeout(timer); timer=setTimeout(renderCards,250);
+});
+document.getElementById('ta').addEventListener('input',e=>{
+  clearTimeout(timer);
+  timer=setTimeout(()=>{
+    const t = e.target.value;
+    const box = document.getElementById('suggest');
+    const hits=[];
+    if(/第三版|第3版/.test(t)) hits.push('第三版');
+    if(/九成新|95新|全新/.test(t)) hits.push('九成新');
+    if(/\d+\s*(元|块)/.test(t)) hits.push('价格');
+    if(/北区|南区|图书馆|宿舍/.test(t)) hits.push('地点');
+    if(/出|卖|转让/.test(t)) hits.push('二手');
+    if(hits.length>=3){
+      box.classList.add('on');
+      box.textContent = '已识别：' + hits.join(' · ') + '，不对可以改';
+    } else { box.classList.remove('on'); }
+  },600);
+});
+
+function publish(){
+  const t = document.getElementById('ta').value.trim();
+  if(!t) return;
+  const btn = document.getElementById('pub');
+  btn.disabled = true; btn.textContent = '发出去…';
+  setTimeout(()=>{
+    POSTS.unshift({id:99,status:'live',cat:'二手',title:t.slice(0,20),
+      text:t,user:'我',dept:'计算机学院',time:'刚刚',views:0,cmts:0});
+    btn.disabled=false; btn.textContent='发出去';
+    document.getElementById('ta').value='';
+    go('detail',99);
+  },600);
+}
+
+renderChips(); renderCards();
+</script>
+</body>
+</html>

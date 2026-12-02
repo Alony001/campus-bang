@@ -1,0 +1,28 @@
+# 构建产物
+**/target/
+**/*.class
+**/*.jar
+
+# 运行期上传与临时目录
+upload/
+qa-*/
+02-源代码/campus-bang/upload/
+
+# 打包与备份
+05-提交包核验/dist/
+05-提交包核验/dist-submission/
+*.zip
+.backup/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 日志与系统文件
+*.log
+Thumbs.db
+.DS_Store
+
+# 本地数据库导出
+*.dump
