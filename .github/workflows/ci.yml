@@ -8,6 +8,10 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    # runner 默认 UTC，应用用 LocalDateTime.now() 算截止时间与倒计时，
+    # 不设时区会与东八区差 8 小时（本地 Docker 里踩过同一个坑）。
+    env:
+      TZ: Asia/Shanghai
     services:
       postgres:
         image: postgres:16
@@ -53,7 +57,7 @@ jobs:
           DB_USER: postgres
           DB_PASSWORD: postgres
         run: |
-          java -jar target/campus-bang.jar --server.port=8081 \
+          java -Duser.timezone=Asia/Shanghai -jar target/campus-bang.jar --server.port=8081 \
             --app.upload.dir=./ci-upload > /tmp/app.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8081/api/health > /dev/null; then exit 0; fi
