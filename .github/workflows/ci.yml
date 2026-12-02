@@ -57,19 +57,27 @@ jobs:
           DB_USER: postgres
           DB_PASSWORD: postgres
         run: |
-          java -Duser.timezone=Asia/Shanghai -jar target/campus-bang.jar --server.port=8081 \
-            --app.upload.dir=./ci-upload > /tmp/app.log 2>&1 &
+          # nohup + disown：只用 & 起的进程会在本步骤结束时被 runner 回收，
+          # 下一步就连不上（这正是第一次跑挂的原因）。
+          nohup java -Duser.timezone=Asia/Shanghai -jar target/campus-bang.jar \
+            --server.port=8081 --app.upload.dir=./ci-upload > /tmp/app.log 2>&1 &
+          disown || true
           for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8081/api/health > /dev/null; then exit 0; fi
+            if curl -fsS http://127.0.0.1:8081/api/health > /dev/null; then
+              echo "服务已就绪"; exit 0
+            fi
             sleep 2
           done
-          tail -n 200 /tmp/app.log; exit 1
+          echo "启动超时，应用日志："; tail -n 200 /tmp/app.log; exit 1
 
       - name: 整链路回归
         working-directory: 02-源代码/campus-bang
         env:
           E2E_BASE_URL: http://127.0.0.1:8081
-        run: node src/test/js/pg-e2e.test.js
+        run: |
+          curl -fsS "$E2E_BASE_URL/api/health" > /dev/null || {
+            echo "服务已不在，应用日志："; tail -n 200 /tmp/app.log; exit 1; }
+          node src/test/js/pg-e2e.test.js
 
       - name: 媒体权限回归
         working-directory: 02-源代码/campus-bang
