@@ -5,6 +5,10 @@ on:
     branches: [main, master]
   pull_request:
 
+# 失败日志要推回 ci-logs 分支，默认 token 是只读的，必须显式给写权限
+permissions:
+  contents: write
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
